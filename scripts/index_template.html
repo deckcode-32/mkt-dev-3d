@@ -1030,9 +1030,9 @@
       let mag = 0;
       if (lin && lin.x !== null && (lin.x !== 0 || lin.y !== 0 || lin.z !== 0)) {
         mag = Math.hypot(lin.x, lin.y, lin.z);
-        if (mag > 11.5 && now - lastShakeMs > 100) {
+        if (mag > 8.0 && now - lastShakeMs > 90) {
           lastShakeMs = now;
-          triggerShakeImpulse(Math.min(1.0, (mag - 9) / 18));
+          triggerShakeImpulse(Math.min(1.0, (mag - 6.0) / 14));
         }
         return;
       }
@@ -1040,42 +1040,58 @@
       if (!acc || acc.x === null) return;
       if (lastAcc) {
         const delta = Math.hypot(acc.x - lastAcc.x, acc.y - lastAcc.y, acc.z - lastAcc.z);
-        if (delta > 12.5 && now - lastShakeMs > 100) {
+        if (delta > 9.5 && now - lastShakeMs > 90) {
           lastShakeMs = now;
-          triggerShakeImpulse(Math.min(1.0, (delta - 10) / 18));
+          triggerShakeImpulse(Math.min(1.0, (delta - 7.0) / 15));
         }
       }
       lastAcc = { x: acc.x, y: acc.y, z: acc.z };
     }
 
     let sensorsEnabled = false;
-    async function enableMotionSensors() {
-      if (sensorsEnabled) return;
-      try {
-        if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
-          const res = await DeviceMotionEvent.requestPermission();
-          if (res !== 'granted') return;
-        }
-        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-          await DeviceOrientationEvent.requestPermission().catch(() => {});
-        }
-        gyroZero = null;
-        window.addEventListener('deviceorientation', onDeviceOrientation, true);
-        window.addEventListener('devicemotion', onDeviceMotion, true);
-        sensorsEnabled = true;
-      } catch (err) {
-        console.warn('Sensor activation warning:', err);
-      }
-    }
+    let sensorRequestInFlight = false;
+    const needsMotionPerm = typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function';
+    const needsOrientPerm = typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function';
 
-    // Shake mode ALREADY active automatically on Android / browsers without permission gate
-    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission !== 'function') {
+    function attachSensorListeners() {
+      if (sensorsEnabled) return;
+      gyroZero = null;
       window.addEventListener('deviceorientation', onDeviceOrientation, true);
       window.addEventListener('devicemotion', onDeviceMotion, true);
       sensorsEnabled = true;
+      window.removeEventListener('touchend', enableMotionSensors, true);
+      window.removeEventListener('click', enableMotionSensors, true);
+    }
+
+    async function enableMotionSensors() {
+      if (sensorsEnabled || sensorRequestInFlight) return;
+      sensorRequestInFlight = true;
+      try {
+        // Call both permission requests synchronously in the same user gesture before awaiting
+        const reqs = [];
+        if (needsMotionPerm) reqs.push(DeviceMotionEvent.requestPermission());
+        if (needsOrientPerm) reqs.push(DeviceOrientationEvent.requestPermission());
+        if (reqs.length > 0) {
+          const results = await Promise.allSettled(reqs);
+          const anyGranted = results.some((r) => r.status === 'fulfilled' && r.value === 'granted');
+          if (!anyGranted) return;
+        }
+        attachSensorListeners();
+      } catch (err) {
+        console.warn('Sensor activation warning:', err);
+      } finally {
+        sensorRequestInFlight = false;
+      }
+    }
+
+    // Activate immediately on page load whenever browser doesn't require an iOS gesture prompt
+    if (!needsMotionPerm && !needsOrientPerm) {
+      attachSensorListeners();
     } else {
-      // On iOS Safari, silently activate on the user's very first touch anywhere
-      window.addEventListener('pointerdown', enableMotionSensors, { once: true, passive: true });
+      // Try silent activation first (works in some webviews); otherwise iOS Safari unlocks on first tap/touchend anywhere
+      enableMotionSensors();
+      window.addEventListener('touchend', enableMotionSensors, { capture: true, passive: true });
+      window.addEventListener('click', enableMotionSensors, { capture: true, passive: true });
     }
 
     if (btnShake) {
@@ -1093,6 +1109,7 @@
       bottomPromptEl.style.cursor = 'pointer';
       bottomPromptEl.addEventListener('click', (e) => {
         e.stopPropagation();
+        enableMotionSensors();
         triggerShakeImpulse(0.55);
       });
     }
