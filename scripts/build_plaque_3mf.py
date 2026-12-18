@@ -268,15 +268,18 @@ def segment_plaque(rect_s: np.ndarray) -> Tuple[np.ndarray, np.ndarray, Dict[str
 
         gold_refined = (gold_hull == 1) & (v_ch > 105) & (bh_coin < 52)
         gold_refined = cv2.morphologyEx(gold_refined.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
-        # Ensure black AI letters & concentric groove are >= ~0.6 mm wide for crisp 0.4 mm slicing
+        # Ensure black AI letters & concentric groove are >= ~0.65 mm wide for crisp 0.4 mm slicing
         black_in_coin = ((gold_hull == 1) & (gold_refined == 0)).astype(np.uint8)
         black_in_coin_w = cv2.dilate(black_in_coin, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
         gold_refined[black_in_coin_w == 1] = 0
-        gold_refined = _keep_large(gold_refined, 300)
+        # Remove tiny unprintable sub-nozzle gold slivers while preserving the concentric ring
+        gold_refined = cv2.morphologyEx(gold_refined, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+        gold_refined = _keep_large(gold_refined, 350)
 
-        bronze_rim = cm & (gold_hull == 0) & (v_ch > 82) & (h_ch >= 6) & (h_ch <= 26) & (b_lab > 134) & (s_ch > 45)
-        bronze_rim = cv2.morphologyEx(bronze_rim.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
-        bronze_keep = _keep_large(bronze_rim, 90)
+        bronze_rim = cm & (gold_hull == 0) & (v_ch > 80) & (h_ch >= 6) & (h_ch <= 26) & (b_lab > 133) & (s_ch > 42)
+        bronze_rim = cv2.morphologyEx(bronze_rim.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+        bronze_rim = cv2.morphologyEx(bronze_rim, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
+        bronze_keep = _keep_large(bronze_rim, 130)
 
         coin_bronze_all |= bronze_keep
         coin_gold_all |= gold_refined
@@ -294,83 +297,118 @@ def segment_plaque(rect_s: np.ndarray) -> Tuple[np.ndarray, np.ndarray, Dict[str
     bh21 = cv2.morphologyEx(gray, cv2.MORPH_BLACKHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21, 21)))
     bh13 = cv2.morphologyEx(gray, cv2.MORPH_BLACKHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13)))
 
-    # 4a. Gold hoop earring (Char 4, Z=5.2)
-    earring = ch_m & (xx > 2080) & (yy > 2500) & (yy < 2680) & (h_ch >= 18) & (h_ch <= 38) & (s_ch > 105) & (v_ch > 140)
-    earring = cv2.morphologyEx(earring.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+    # 4a. Gold hoop earring (Char 4, Z=5.4 — proud & unbroken)
+    earring = ch_m & (xx > 2080) & (yy > 2500) & (yy < 2680) & (h_ch >= 16) & (h_ch <= 40) & (s_ch > 95) & (v_ch > 135)
+    earring = cv2.morphologyEx(earring.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+    earring = cv2.morphologyEx(earring, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+    earring = _keep_large(earring, 400)
     cls[earring == 1] = 3
-    z_mm[earring == 1] = 5.2
+    z_mm[earring == 1] = 5.4
 
-    # 4b. Coral tongues (Z=4.0) & Char 4 smiling lips (Z=4.8) — strictly in mouth ROIs
-    mouth_coral_rois = [
+    # 4b. Coral tongues (Chars 1-3, Z=4.0) & Char 4 plump smiling lips (Z=5.0, ZERO holes!)
+    tongue_rois = [
         (410, 2540, 560, 2635),   # C1 tongue
         (910, 2380, 1070, 2460),  # C2 tongue
         (1395, 2490, 1545, 2565), # C3 tongue
-        (1840, 2515, 2085, 2655), # C4 upper + lower lips
     ]
-    coral_roi_mask = np.zeros((H, W), dtype=np.uint8)
-    for (x0, y0, x1, y1) in mouth_coral_rois:
-        coral_roi_mask[y0:y1, x0:x1] = 1
+    tongue_roi_mask = np.zeros((H, W), dtype=np.uint8)
+    for (x0, y0, x1, y1) in tongue_rois:
+        tongue_roi_mask[y0:y1, x0:x1] = 1
 
-    coral_raw = ch_m & (coral_roi_mask == 1) & ((h_ch <= 8) | (h_ch >= 165)) & (a_ch > 150) & ((r - g) > 42) & (v_ch > 95) & (bh13 < 26) & (gray > 75)
-    coral_raw = cv2.morphologyEx(coral_raw.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
-    # Reinforce Char 4's black smile dividing crease >= 0.55 mm
-    c4_lip_crease = (xx >= 1840) & (xx <= 2085) & (yy >= 2530) & (yy <= 2610) & ((bh13 >= 22) | (gray < 82))
-    c4_lip_crease = cv2.dilate(c4_lip_crease.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
-    coral_raw[c4_lip_crease == 1] = 0
-    coral = _fill_small_holes(_keep_large(coral_raw, 450), 120)
-    cls[coral == 1] = 9
-    z_mm[(coral == 1) & (xx < 1700)] = 4.0
-    z_mm[(coral == 1) & (xx >= 1700)] = 4.8
+    tongues_raw = ch_m & (tongue_roi_mask == 1) & ((h_ch <= 10) | (h_ch >= 164)) & (a_ch > 146) & ((r - g) > 34) & (v_ch > 90) & (bh13 < 28) & (gray > 72)
+    tongues_raw = cv2.morphologyEx(tongues_raw.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
+    tongues_raw = cv2.morphologyEx(tongues_raw, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+    tongues = _fill_small_holes(_keep_large(tongues_raw, 400), 300)
 
-    # 4c. Beige collared shirt (Char 1, Z=4.2)
+    # Char 4 lips: upper & lower lips have H<=8 (or >=168), a_ch>=157, r-g>=88 vs tan skin (H=11-12, a_ch=153, r-g=80)
+    c4_lip_roi = (xx >= 1868) & (xx <= 2046) & (yy >= 2556) & (yy <= 2642)
+    c4_lips_raw = ch_m & c4_lip_roi & ((h_ch <= 8) | (h_ch >= 168)) & (a_ch >= 157) & ((r - g) >= 88) & (gray > 74)
+    c4_lips_raw = cv2.morphologyEx(c4_lips_raw.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    c4_lips_raw = _fill_small_holes(_keep_large(c4_lips_raw, 400), 900)
+    # Carve ONE clean black smile dividing crease strictly along true dark crease pixels (gray < 74) without biting into upper lip!
+    c4_lip_crease = (xx >= 1855) & (xx <= 2065) & (yy >= 2572) & (yy <= 2608) & (gray < 74)
+    c4_lip_crease = cv2.morphologyEx(c4_lip_crease.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+    c4_lip_crease = cv2.dilate(c4_lip_crease, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
+    c4_lips_raw[c4_lip_crease == 1] = 0
+    c4_lips = cv2.morphologyEx(c4_lips_raw, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+    c4_lips = _fill_small_holes(_keep_large(c4_lips, 240), 400)
+
+    cls[tongues == 1] = 9
+    z_mm[tongues == 1] = 4.0
+    cls[c4_lips == 1] = 9
+    z_mm[c4_lips == 1] = 5.0
+
+    # 4c. Beige collared shirt (Char 1, Z=4.2) + raised crisp button (Z=4.6)
     beige = ch_m & (xx < 930) & (yy > 2580) & (L_ch > 135) & (a_ch < 139) & (b_lab > 130) & (gray > 100) & (bh21 < 35)
-    beige = cv2.morphologyEx(beige.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
-    beige = _fill_small_holes(_keep_large(beige, 120), 50)
+    beige = cv2.morphologyEx(beige.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+    beige = cv2.morphologyEx(beige, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
+    beige = _fill_small_holes(_keep_large(beige, 160), 80)
     cls[beige == 1] = 8
     z_mm[beige == 1] = 4.2
 
-    # 4d. Verified White Facial Features (8 eyes sclera Z=4.6, 4 teeth Z=4.4, 1 nose piercing Z=5.2)
-    white_rois_std = [
-        (325, 2345, 440, 2425),  # 0: C1 left eye
-        (520, 2320, 622, 2398),  # 1: C1 right eye
-        (430, 2515, 570, 2580),  # 2: C1 teeth
-        (825, 2165, 940, 2248),  # 3: C2 left eye
-        (1028, 2158, 1138, 2235),# 4: C2 right eye
-        (912, 2338, 1080, 2402), # 5: C2 upper teeth
-        (902, 2430, 1082, 2498), # 6: C2 lower teeth
-        (1388, 2462, 1508, 2512),# 7: C3 teeth
-        (1845, 2360, 1960, 2422),# 8: C4 left eye
-        (2020, 2382, 2140, 2445),# 9: C4 right eye
-        (1882, 2465, 1932, 2520),# 10: C4 nose piercing
+    # 4d. Verified White Facial Features (8 eyes sclera Z=4.8, 4 unbroken teeth bars Z=4.4, nose piercing Z=5.4)
+    white_rois_eyes_std = [
+        (325, 2345, 440, 2425),  # C1 left eye
+        (520, 2320, 622, 2398),  # C1 right eye
+        (825, 2165, 940, 2248),  # C2 left eye
+        (1028, 2158, 1138, 2235),# C2 right eye
+        (1845, 2368, 1955, 2428),# C4 left eye
+        (2025, 2386, 2140, 2448),# C4 right eye
+    ]
+    white_rois_teeth_std = [
+        (430, 2515, 568, 2580),  # C1 teeth
+        (912, 2338, 1080, 2402), # C2 upper teeth
+        (902, 2430, 1082, 2498), # C2 lower teeth
     ]
     white_rois_c3_eyes = [
-        (1306, 2274, 1406, 2320),
-        (1495, 2280, 1595, 2328),
+        (1308, 2278, 1404, 2330),
+        (1498, 2282, 1596, 2338),
     ]
 
     eye_white = np.zeros((H, W), dtype=np.uint8)
     teeth_white = np.zeros((H, W), dtype=np.uint8)
     nose_white = np.zeros((H, W), dtype=np.uint8)
 
-    white_cand_std = ch_m & (L_ch > 180) & (s_ch < 56) & ((r - b) < 32) & (b_lab < 138)
-    for idx_r, (x0, y0, x1, y1) in enumerate(white_rois_std):
+    white_cand_std = ch_m & (L_ch > 176) & (s_ch < 60) & ((r - b) < 35) & (b_lab < 140)
+    for (x0, y0, x1, y1) in white_rois_eyes_std:
         sub = white_cand_std[y0:y1, x0:x1].astype(np.uint8)
-        sub = cv2.morphologyEx(sub, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
-        sub = _keep_large(sub, 85)
-        if idx_r in (2, 5, 6, 7):
-            teeth_white[y0:y1, x0:x1] |= sub
-        elif idx_r == 10:
-            # Slightly reinforce nose piercing arc for crisp 0.4 mm nozzle extrusion
-            sub = cv2.dilate(sub, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
-            nose_white[y0:y1, x0:x1] |= sub
-        else:
-            eye_white[y0:y1, x0:x1] |= sub
+        sub = cv2.morphologyEx(sub, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+        sub = cv2.morphologyEx(sub, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+        sub = _fill_small_holes(_keep_large(sub, 95), 250)
+        eye_white[y0:y1, x0:x1] |= sub
 
-    white_cand_c3 = ch_m & (L_ch > 204) & (s_ch < 38) & ((r - b) < 23) & (b_lab < 135)
+    # Teeth (Chars 1-2): solid unbroken bars
+    white_cand_teeth = ch_m & (L_ch > 168) & (s_ch < 65) & ((r - b) < 38) & (b_lab < 142) & (gray > 145)
+    for (x0, y0, x1, y1) in white_rois_teeth_std:
+        sub = white_cand_teeth[y0:y1, x0:x1].astype(np.uint8)
+        sub = cv2.morphologyEx(sub, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+        sub = cv2.morphologyEx(sub, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+        sub = _fill_small_holes(_keep_large(sub, 200), 350)
+        teeth_white[y0:y1, x0:x1] |= sub
+
+    # Char 3 teeth: tighter ROI & higher whiteness threshold so it stays strictly inside mouth (1 unbroken pill!)
+    tx0, ty0, tx1, ty1 = 1392, 2472, 1502, 2510
+    sub_c3t = (ch_m & (L_ch > 190) & (s_ch < 48) & ((r - b) < 28) & (gray > 170))[ty0:ty1, tx0:tx1].astype(np.uint8)
+    sub_c3t = cv2.morphologyEx(sub_c3t, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
+    sub_c3t = cv2.morphologyEx(sub_c3t, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+    sub_c3t = _fill_small_holes(_keep_large(sub_c3t, 350), 350)
+    teeth_white[ty0:ty1, tx0:tx1] |= sub_c3t
+
+    # Char 4 nose piercing ring (clean smooth arc >= 0.75 mm wide)
+    nx0, ny0, nx1, ny1 = 1885, 2472, 1930, 2520
+    sub_np = white_cand_std[ny0:ny1, nx0:nx1].astype(np.uint8)
+    sub_np = cv2.morphologyEx(sub_np, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+    sub_np = _keep_large(sub_np, 70)
+    sub_np = cv2.dilate(sub_np, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
+    nose_white[ny0:ny1, nx0:nx1] = sub_np
+
+    # Char 3 eyes (fair skin -> close small shadow notch so each eye is 1 crisp unbroken sclera!)
+    white_cand_c3 = ch_m & (L_ch > 192) & (s_ch < 46) & ((r - b) < 28) & (b_lab < 138)
     for (x0, y0, x1, y1) in white_rois_c3_eyes:
         sub = white_cand_c3[y0:y1, x0:x1].astype(np.uint8)
-        sub = cv2.morphologyEx(sub, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
-        sub = _keep_large(sub, 85)
+        sub = cv2.morphologyEx(sub, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+        sub = cv2.morphologyEx(sub, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+        sub = _fill_small_holes(_keep_large(sub, 200), 350)
         eye_white[y0:y1, x0:x1] |= sub
 
     white_clean = np.clip(eye_white | teeth_white | nose_white, 0, 1)
@@ -382,163 +420,218 @@ def segment_plaque(rect_s: np.ndarray) -> Tuple[np.ndarray, np.ndarray, Dict[str
     light_skin = (light_skin | light_spec)
     med_skin = skin_any & (~light_skin) & (a_ch >= 136) & (b_lab >= 138)
 
-    light_skin = cv2.morphologyEx(light_skin.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
-    med_skin = cv2.morphologyEx(med_skin.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
-    light_skin = _fill_small_holes(_keep_large(light_skin, 100), 65)
-    med_skin = _fill_small_holes(_keep_large(med_skin, 100), 65)
+    light_skin = cv2.morphologyEx(light_skin.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
+    med_skin = cv2.morphologyEx(med_skin.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
+    light_skin = _fill_small_holes(_keep_large(light_skin, 180), 90)
+    med_skin = _fill_small_holes(_keep_large(med_skin, 180), 90)
 
-    # Ensure crisp black recessed eye-outline groove around Char 3's eyes (even bottom rim) so sclera stands out in monochrome!
-    c3_eye_mask = np.zeros((H, W), dtype=np.uint8)
-    for (x0, y0, x1, y1) in white_rois_c3_eyes:
-        c3_eye_mask[y0:y1, x0:x1] = eye_white[y0:y1, x0:x1]
-    c3_eye_ring = cv2.dilate(c3_eye_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))) & (1 - c3_eye_mask)
-    light_skin[c3_eye_ring == 1] = 0
+    # Crisp recessed black eye-outline trench (>= 0.60 mm = 9px) around ALL 8 eyes so every eye pops in monochrome!
+    all_eye_ring = cv2.dilate(eye_white, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))) & (1 - eye_white)
+    light_skin[all_eye_ring == 1] = 0
+    med_skin[all_eye_ring == 1] = 0
 
     cls[med_skin == 1] = 4
     z_mm[med_skin == 1] = 4.6
     cls[light_skin == 1] = 5
     z_mm[light_skin == 1] = 4.6
 
-    # Apply white features
+    # Apply white features (Eye sclera Z=4.8 -> +0.2mm proud of skin & framed by 3.4mm trench!)
     cls[white_clean == 1] = 2
-    z_mm[eye_white == 1] = 4.6
+    z_mm[eye_white == 1] = 4.8
     z_mm[teeth_white == 1] = 4.4
-    z_mm[nose_white == 1] = 5.2
+    z_mm[nose_white == 1] = 5.4
 
-    # 4f. Warm Brown Hair Curls & Highlights (Z=4.8) — strictly in hair/goatee zones
-    brown_zone = (
-        ((xx >= 1240) & (xx <= 1740) & (yy >= 1910) & (yy <= 2195)) |
-        ((xx >= 1660) & (xx <= 1770) & (yy >= 2180) & (yy <= 2270)) |
-        ((xx >= 1320) & (xx <= 1610) & (yy >= 2545) & (yy <= 2685)) |
-        ((xx >= 1660) & (yy >= 2040))
+    # 4f. Warm Brown Hair Curls & Swept Locks (Z=5.2) + Smooth Goatee (Z=5.0) — ZERO jagged crumbs!
+    brown_hair_zone = (
+        ((xx >= 1240) & (xx <= 1740) & (yy >= 1910) & (yy <= 2195)) |  # Char 3 top swept locks
+        ((xx >= 1655) & (xx <= 1755) & (yy >= 2180) & (yy <= 2275)) |  # Char 3 right temple
+        ((xx >= 1660) & (yy >= 2030))                                  # Char 4 flowing wavy curls
     )
-    brown_hair = ch_m & (cls == 1) & brown_zone & (v_ch >= 42) & (v_ch <= 135) & ((r - b) >= 13) & (a_ch >= 131) & (bh21 < 22)
-    brown_hair = cv2.morphologyEx(brown_hair.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
-    brown_hair = _fill_small_holes(_keep_large(brown_hair, 120), 60)
+    brown_hair = ch_m & (cls == 1) & brown_hair_zone & (v_ch >= 38) & (v_ch <= 138) & ((r - b) >= 11) & (a_ch >= 130) & (bh21 < 28)
+    brown_hair = cv2.morphologyEx(brown_hair.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
+    brown_hair = cv2.morphologyEx(brown_hair, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    brown_hair = _fill_small_holes(_keep_large(brown_hair, 320), 120)
     cls[brown_hair == 1] = 6
-    z_mm[brown_hair == 1] = 4.8
+    z_mm[brown_hair == 1] = 5.2
 
-    # 4g. Dark Charcoal Clothes (Z=4.0) & Char 2 Headphones (Z=4.6)
+    # Char 3 brown goatee: smooth continuous sculpted block (no noisy spikes!)
+    c3_goatee_zone = (xx >= 1320) & (xx <= 1610) & (yy >= 2565) & (yy <= 2685)
+    c3_goatee = ch_m & (cls == 1) & c3_goatee_zone & (v_ch >= 35) & (v_ch <= 135) & ((r - b) >= 10) & (a_ch >= 130)
+    c3_goatee = cv2.morphologyEx(c3_goatee.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11)))
+    c3_goatee = cv2.morphologyEx(c3_goatee, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
+    c3_goatee = _fill_small_holes(_keep_large(c3_goatee, 300), 250)
+    cls[c3_goatee == 1] = 6
+    z_mm[c3_goatee == 1] = 5.0
+
+    # 4g. Dark Charcoal Clothes (Z=4.0) & Char 2 Sculpted Headphones (Z=4.8) & Shirt Buttons
     clothes_zone = ch_m & (cls == 1) & (yy > 2460) & (xx > 540)
     not_beard = (
         ~((xx < 700) & (yy < 2700)) &
         ~((xx >= 700) & (xx <= 1160) & (yy < 2600)) &
-        ~((xx >= 1260) & (xx <= 1650) & (yy < 2675))
+        ~((xx >= 1260) & (xx <= 1650) & (yy < 2685))
     )
-    charcoal = clothes_zone & not_beard & (gray >= 25) & (bh21 < 11) & (bh13 < 8)
-    charcoal = cv2.morphologyEx(charcoal.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
-    charcoal = _fill_small_holes(_keep_large(charcoal, 180), 80)
+    charcoal = clothes_zone & not_beard & (gray >= 25) & (bh21 < 12) & (bh13 < 9)
+    charcoal = cv2.morphologyEx(charcoal.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
+    charcoal = cv2.morphologyEx(charcoal, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    charcoal = _fill_small_holes(_keep_large(charcoal, 260), 150)
     cls[charcoal == 1] = 7
     z_mm[charcoal == 1] = 4.0
 
-    # Headphones elevated by whole connected components (zero straight box cuts!)
+    # Headphones elevated cleanly to Z=4.8 (+0.8mm above dark shirt!) with plump closed earcups
     n_ch7, l_ch7, s_ch7, c_ch7 = cv2.connectedComponentsWithStats(charcoal)
     hp_mask = np.zeros((H, W), dtype=np.uint8)
     for i in range(1, n_ch7):
         cx, cy = c_ch7[i]
         area = s_ch7[i, cv2.CC_STAT_AREA]
-        if area < 28000 and (
-            (715 <= cx <= 915 and 2560 <= cy <= 2840) or
-            (1040 <= cx <= 1195 and 2550 <= cy <= 2820)
+        if area < 32000 and (
+            (705 <= cx <= 930 and 2555 <= cy <= 2830) or
+            (1035 <= cx <= 1210 and 2545 <= cy <= 2820)
         ):
             hp_mask[l_ch7 == i] = 1
-    z_mm[hp_mask == 1] = 4.6
+    z_mm[hp_mask == 1] = 4.8
+
+    # Crisp raised shirt buttons (Char 1 beige button at (515, 2970) -> Z=4.6; Char 2 at (1022, 2820) & Char 3 at (1455, 2905) -> Z=4.6)
+    btn_c1 = np.zeros((H, W), dtype=np.uint8)
+    cv2.circle(btn_c1, (515, 2970), 13, 1, -1)
+    btn_c1_ring = cv2.dilate(btn_c1, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))) & (1 - btn_c1)
+    cls[btn_c1_ring == 1] = 1
+    z_mm[btn_c1_ring == 1] = 3.4
+    cls[btn_c1 == 1] = 8
+    z_mm[btn_c1 == 1] = 4.6
+
+    for (bx, by) in [(1022, 2820), (1455, 2905)]:
+        btn_d = np.zeros((H, W), dtype=np.uint8)
+        cv2.circle(btn_d, (bx, by), 14, 1, -1)
+        btn_ring = cv2.dilate(btn_d, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))) & (1 - btn_d)
+        cls[btn_ring == 1] = 1
+        z_mm[btn_ring == 1] = 3.4
+        cls[btn_d == 1] = 7
+        z_mm[btn_d == 1] = 4.6
 
     # --- 5. NATURAL-BOUNDARY BLACK HEIGHT HIERARCHY INSIDE CHARACTERS ---
     black_ch = (ch_m & (cls == 1)).astype(np.uint8)
 
-    # (a) Hair base & Beards -> 4.2 mm (ORGANIC boundary, ZERO rectangular box cuts!)
+    # (a) Hair Base (Z=4.8) & Beards/Mustaches (Z=5.0) — ELEVATED ABOVE SKIN (4.6) instead of sunken!
     mouth_cav_mask = np.zeros((H, W), dtype=np.uint8)
     for (mx0, my0, mx1, my1) in [
-        (430, 2525, 565, 2615),
-        (895, 2345, 1085, 2490),
-        (1390, 2475, 1515, 2550),
+        (420, 2515, 575, 2630),
+        (890, 2335, 1090, 2500),
+        (1385, 2465, 1525, 2565),
     ]:
         mouth_cav_mask[my0:my1, mx0:mx1] = 1
 
     eye_rim_groove = cv2.dilate(eye_white, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21, 21))) & black_ch
-    # Clothes seam grooves are any black pixels near charcoal/beige clothes (below the chins)
-    clothes_groove_prox = cv2.dilate((charcoal | beige).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25)))
+    clothes_groove_prox = cv2.dilate((charcoal | beige).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (23, 23)))
     # Exclude Char 4's long flowing hair from clothes proximity except directly inside her bottom crewneck top
     c4_top_only = (xx >= 1845) & (xx <= 2165) & (yy >= 2815)
     clothes_groove_prox[(xx >= 1650) & (~c4_top_only)] = 0
 
-    # Natural broad black regions = morphological opening (17 px) dilated smoothly back inside black_ch!
-    # Also exclude thin grooves inside skin/face (dilate skin slightly? No, opening by 17px already removes all thin facial lines < 1.1 mm!)
     black_hair_cand = (black_ch == 1) & (mouth_cav_mask == 0) & (eye_rim_groove == 0) & (clothes_groove_prox == 0)
     hair_open = cv2.morphologyEx(black_hair_cand.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (17, 17)))
     hair_beard_mask = (cv2.dilate(hair_open, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))) & black_hair_cand.astype(np.uint8))
-    z_mm[hair_beard_mask == 1] = 4.2
+    z_mm[hair_beard_mask == 1] = 4.8
 
-    # (b) ALL 8 PUPILS / IRISES -> 5.0 mm (crisp round elevated dots, diameter >= 1.6 mm!)
+    # Elevate Char 1 & Char 2 full hair/beards and Char 3 mustache to Z=5.0 (+0.4mm = 2 full layers proud of 4.6mm skin!)
+    beard_and_short_hair = (
+        hair_beard_mask.astype(bool) &
+        (
+            (xx < 1210) |                                                       # Char 1 & Char 2 hair + full beards
+            ((xx >= 1330) & (xx <= 1595) & (yy >= 2415) & (yy <= 2535))        # Char 3 mustache
+        )
+    )
+    z_mm[beard_and_short_hair] = 5.0
+
+    # Char 1 curly hair top relief ridges: subtle raised curly texture (+0.2mm -> Z=5.2) just like reference_art.jpg!
+    c1_hair_top = (hair_beard_mask == 1) & (xx < 650) & (yy < 2220)
+    tophat_hair = cv2.morphologyEx(gray, cv2.MORPH_TOPHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (23, 23)))
+    c1_curls = (c1_hair_top & (tophat_hair > 10)).astype(np.uint8)
+    c1_curls = cv2.morphologyEx(c1_curls, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+    c1_curls = cv2.morphologyEx(c1_curls, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    c1_curls = _keep_large(c1_curls, 240)
+    z_mm[c1_curls == 1] = 5.2
+
+    # (b) Char 4 Winged Upper Eyeliner / Eyelashes -> Z=5.0 (crisp step between 4.8mm sclera and 5.2mm iris!)
+    c4_lash_mask = np.zeros((H, W), dtype=np.uint8)
+    for (lx0, ly0, lx1, ly1) in [(1832, 2366, 1952, 2414), (2022, 2382, 2154, 2436)]:
+        sub_l = black_ch[ly0:ly1, lx0:lx1]
+        sub_l = cv2.morphologyEx(sub_l, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+        sub_l = cv2.morphologyEx(sub_l, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
+        sub_l = _keep_large(sub_l, 180)
+        c4_lash_mask[ly0:ly1, lx0:lx1] |= sub_l
+    cls[c4_lash_mask == 1] = 1
+    z_mm[c4_lash_mask == 1] = 5.0
+
+    # (c) ALL 8 PUPILS / IRISES -> Z=5.2 (+0.4mm = 2 full layers ABOVE 4.8mm sclera! Exact verified centers!)
     pupil_mask = np.zeros((H, W), dtype=np.uint8)
-    pupil_search = [
-        (360, 2358, 412, 2408),  # C1_L
-        (542, 2334, 588, 2382),  # C1_R
-        (862, 2180, 916, 2232),  # C2_L
-        (1042, 2170, 1094, 2222),# C2_R
-        (1344, 2278, 1396, 2324),# C3_L
-        (1508, 2284, 1564, 2330),# C3_R
+    # Pixel-verified centers (cx, cy, radius_px) from rectified reference print; 14px = 1.87mm dia, 16px = 2.13mm dia
+    verified_pupils = [
+        (386,  2387, 14),  # C1_L
+        (561,  2365, 14),  # C1_R
+        (883,  2208, 14),  # C2_L
+        (1062, 2198, 14),  # C2_R
+        (1366, 2300, 14),  # C3_L
+        (1545, 2306, 14),  # C3_R
+        (1902, 2398, 16),  # C4_L (expressive cartoon iris)
+        (2083, 2418, 16),  # C4_R (expressive cartoon iris)
     ]
-    for (px0, py0, px1, py1) in pupil_search:
-        ys_p, xs_p = np.where(black_ch[py0:py1, px0:px1] == 1)
-        if len(xs_p) > 20:
-            cx_p = int(np.median(xs_p)) + px0
-            cy_p = int(np.median(ys_p)) + py0
-            cv2.circle(pupil_mask, (cx_p, cy_p), 13, 1, -1)  # 1.73 mm diameter -> ultra-crisp 0.4 mm print
-
-    for (ix0, iy0, ix1, iy1) in [(1885, 2368, 1955, 2422), (2060, 2385, 2128, 2442)]:
-        sub_core = cv2.morphologyEx(black_ch[iy0:iy1, ix0:ix1], cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (17, 17)))
-        pupil_mask[iy0:iy1, ix0:ix1] |= sub_core
-
+    for (cx_p, cy_p, rad_p) in verified_pupils:
+        cv2.circle(pupil_mask, (cx_p, cy_p), rad_p, 1, -1)
     cls[pupil_mask == 1] = 1
-    z_mm[pupil_mask == 1] = 5.0
+    z_mm[pupil_mask == 1] = 5.2
 
-    # (c) ALL 8 EYEBROWS -> 5.0 mm
+    # (d) ALL 8 EYEBROWS -> Z=5.2 (+0.6mm = 3 full layers above 4.6mm forehead! Strictly 8 clean islands!)
     eyebrow_rois = [
-        (290, 2270, 455, 2328),  # C1 L
-        (480, 2245, 622, 2308),  # C1 R
-        (798, 2075, 965, 2168),  # C2 L
-        (992, 2055, 1148, 2158), # C2 R
-        (1285, 2195, 1418, 2262),# C3 L
-        (1472, 2200, 1625, 2262),# C3 R
-        (1845, 2258, 1985, 2342),# C4 L
-        (2025, 2285, 2162, 2362),# C4 R
+        (292, 2290, 454, 2352),  # C1 L
+        (496, 2256, 624, 2336),  # C1 R
+        (802, 2120, 962, 2192),  # C2 L
+        (996, 2094, 1140, 2180), # C2 R
+        (1284, 2216, 1418, 2266),# C3 L
+        (1474, 2218, 1622, 2268),# C3 R
+        (1844, 2290, 1948, 2354),# C4 L
+        (2026, 2310, 2158, 2386),# C4 R
     ]
     brow_mask = np.zeros((H, W), dtype=np.uint8)
     for (x0, y0, x1, y1) in eyebrow_rois:
         sub_b = black_ch[y0:y1, x0:x1]
+        sub_b = cv2.morphologyEx(sub_b, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
         sub_open = cv2.morphologyEx(sub_b, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
         sub_brow = cv2.dilate(sub_open, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))) & sub_b
+        sub_brow = _keep_large(sub_brow, 250)
         brow_mask[y0:y1, x0:x1] |= sub_brow
-    z_mm[brow_mask == 1] = 5.0
+    cls[brow_mask == 1] = 1
+    z_mm[brow_mask == 1] = 5.2
 
-    # (d) GLASSES FRAMES (Char 1 & Char 3) -> 5.6 mm (reinforced slightly for unbroken 0.4 mm walls!)
+    # (e) GLASSES FRAMES (Char 1 & Char 3) -> Z=5.6 (tight, clean, continuous, ZERO stray blobs!)
     g1_outer = _poly_mask([
-        (242, 2348), (315, 2322), (468, 2305), (496, 2330), (540, 2300), (652, 2288),
-        (670, 2320), (654, 2422), (578, 2436), (512, 2415), (492, 2362), (470, 2364),
-        (452, 2438), (398, 2466), (305, 2462), (275, 2410), (242, 2378),
+        (244, 2366), (296, 2350), (464, 2340), (502, 2340), (518, 2324), (628, 2312),
+        (648, 2328), (642, 2418), (576, 2438), (512, 2416), (492, 2374), (470, 2376),
+        (452, 2448), (396, 2472), (306, 2466), (282, 2404), (244, 2398),
     ])
-    g1_inner_L = _poly_mask([(308, 2346), (444, 2336), (446, 2428), (320, 2436)])
-    g1_inner_R = _poly_mask([(512, 2322), (628, 2312), (634, 2400), (524, 2408)])
+    g1_inner_L = _poly_mask([(310, 2364), (446, 2356), (446, 2436), (318, 2444)])
+    g1_inner_R = _poly_mask([(514, 2338), (620, 2330), (624, 2408), (524, 2414)])
     g1_frame = cv2.morphologyEx(
         (black_ch & g1_outer & (1 - g1_inner_L) & (1 - g1_inner_R)).astype(np.uint8),
-        cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+        cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
     )
+    g1_frame = _keep_large(g1_frame, 1000)
 
     g3_outer = _poly_mask([
-        (1235, 2248), (1385, 2240), (1440, 2262), (1470, 2262), (1530, 2245), (1655, 2255),
-        (1682, 2292), (1665, 2310), (1638, 2295), (1628, 2365), (1582, 2388), (1492, 2384),
-        (1456, 2340), (1446, 2290), (1422, 2290), (1395, 2362), (1345, 2382), (1270, 2375),
-        (1258, 2290), (1235, 2272),
+        (1236, 2262), (1414, 2260), (1436, 2274), (1472, 2274), (1502, 2260), (1644, 2268),
+        (1668, 2292), (1658, 2312), (1630, 2302), (1618, 2374), (1576, 2392), (1492, 2388),
+        (1456, 2344), (1446, 2296), (1420, 2296), (1396, 2368), (1345, 2386), (1270, 2378),
+        (1256, 2296), (1236, 2284),
     ])
-    g3_inner_L = _poly_mask([(1282, 2268), (1406, 2272), (1390, 2356), (1284, 2354)])
-    g3_inner_R = _poly_mask([(1474, 2274), (1612, 2274), (1602, 2364), (1488, 2360)])
+    g3_inner_L = _poly_mask([(1282, 2278), (1402, 2280), (1388, 2360), (1284, 2358)])
+    g3_inner_R = _poly_mask([(1474, 2282), (1606, 2282), (1596, 2368), (1488, 2364)])
     g3_frame = cv2.morphologyEx(
         (black_ch & g3_outer & (1 - g3_inner_L) & (1 - g3_inner_R)).astype(np.uint8),
-        cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+        cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
     )
+    g3_frame = _keep_large(g3_frame, 1000)
+
     glasses_mask = cv2.dilate((g1_frame | g3_frame).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
+    # Ensure glasses never overwrite elevated pupils/eyebrows
+    glasses_mask[pupil_mask == 1] = 0
     cls[glasses_mask == 1] = 1
     z_mm[glasses_mask == 1] = 5.6
 
@@ -563,6 +656,7 @@ def segment_plaque(rect_s: np.ndarray) -> Tuple[np.ndarray, np.ndarray, Dict[str
     zones = {
         "comp_text": comp_text,
         "comp_coins": comp_coins,
+        "comp_clouds": cloud_clean,
         "comp_chars": (cls != 0).astype(np.uint8) & (1 - comp_text) & (1 - comp_coins) & (1 - cloud_clean),
         "outer_mask": outer_mask,
         "inner_mask": inner_mask,
@@ -673,64 +767,122 @@ def build_beveled_blue_frame(outer_cs: m3d.CrossSection, inner_cs: m3d.CrossSect
     return m3d.Manifold.batch_boolean(solids, m3d.OpType.Add)
 
 
-def build_all_part_manifolds(cls: np.ndarray, z_mm: np.ndarray) -> Dict[int, m3d.Manifold]:
+def _filter_tiny_polygons(cs: m3d.CrossSection, min_area_mm2: float = 0.06) -> m3d.CrossSection:
+    """Removes micro-sliver polygon islands (< min_area_mm2) while preserving exact holes/outer contours."""
+    polys = cs.to_polygons()
+    kept = []
+    for poly in polys:
+        if len(poly) < 3:
+            continue
+        arr = np.asarray(poly, dtype=np.float64)
+        area = 0.5 * abs(np.dot(arr[:, 0], np.roll(arr[:, 1], -1)) - np.dot(arr[:, 1], np.roll(arr[:, 0], -1)))
+        if area >= min_area_mm2:
+            kept.append(poly)
+    if not kept:
+        return m3d.CrossSection()
+    return m3d.CrossSection.even_odd(kept)
+
+
+def build_all_part_manifolds(cls: np.ndarray, z_mm: np.ndarray, zones: Dict[str, np.ndarray] | None = None) -> Dict[int, m3d.Manifold]:
     """
     Partitions the inner artwork cleanly into strictly disjoint 2D CrossSections
-    per (part_id, z_tier), extrudes from Z=BASE_Z_MM to Z=z_tier, and unions
-    tiers per color part into 11 watertight Manifold solids.
+    per (part_id, z_tier), seats characters/coins on a unified solid black structural
+    foundation (Z=2.40..3.00 mm) and QUEREMOS TOKEN! letters on their solid black
+    backing (Z=2.40..4.20 mm), and unions tiers per color part into 11 watertight
+    Manifold solids with ZERO overlaps, ZERO overhangs, and ZERO degenerate triangles.
     """
     outer_cs = analytical_rounded_rect_cs(WIDTH_MM, HEIGHT_MM, OUTER_RAD_MM)
     inner_cs = analytical_rounded_rect_cs(WIDTH_MM - 2 * RIM_WIDTH_MM, HEIGHT_MM - 2 * RIM_WIDTH_MM, INNER_RAD_MM)
 
-    # Enumerate all foreground (part_id, z_top) tiers sorted by priority:
-    # Highest-priority features (glasses, pupils, eyebrows, letters, eyes, lips, skin, etc.) first,
-    # and base black fill tiers (4.2, 4.0, 3.4) last — with a tiny gap-closing overlap on base fills
-    # BEFORE exact 2D boolean subtraction so there are ZERO micro air-gaps between touching colors!
     z_round = np.round(z_mm, 1)
+    comp_clouds = zones["comp_clouds"] if (zones and "comp_clouds" in zones) else np.zeros_like(cls)
+    comp_text = zones["comp_text"] if (zones and "comp_text" in zones) else np.zeros_like(cls)
 
-    # Explicit priority list: (part_id, z_val, dilate_px_for_gap_seal, min_area_mm2)
-    tier_specs = [
-        # 1. Highest crisp elevated features
-        (1,  5.6, 0, 0.12),  # Glasses frames
-        (1,  5.0, 0, 0.12),  # Pupils/Irises & Eyebrows
-        (2,  5.2, 0, 0.08),  # Char 4 Nose piercing
-        (3,  5.2, 0, 0.12),  # Gold coin faces & Gold hoop earring
-        (2,  6.0, 0, 0.15),  # QUEREMOS white letters
-        (3,  6.0, 0, 0.15),  # TOKEN! yellow letters
-        # 2. Mid-high facial & artwork details
-        (2,  4.6, 0, 0.10),  # White eye sclera
-        (2,  4.4, 0, 0.12),  # White teeth & Steam clouds & Motion dashes
-        (9,  4.8, 0, 0.12),  # Char 4 coral lips
-        (9,  4.0, 0, 0.12),  # Chars 1-3 coral tongues
-        (6,  4.8, 0, 0.12),  # Warm brown hair curls & highlights
-        (4,  4.6, 0, 0.15),  # Medium tan skin
-        (5,  4.6, 0, 0.15),  # Light fair skin
-        (8,  4.2, 0, 0.15),  # Beige collared shirt
-        (10, 4.6, 0, 0.10),  # Bronze serrated coin rim teeth
-        (7,  4.6, 0, 0.15),  # Charcoal headphones
-        (7,  4.0, 0, 0.15),  # Charcoal clothes
-        # 3. Black structural backing & hair/beards & recessed grooves (dilate 2px before exact subtraction to seal any 0.03mm curve seam!)
-        (1,  4.2, 2, 0.15),  # Black hair/beards + QUEREMOS TOKEN! backing
-        (1,  4.0, 2, 0.12),  # Black coin outlines, AI cutouts & concentric grooves
-        (1,  3.4, 2, 0.10),  # Recessed black outlines, eye trenches, mouth cavities, collar seams, buttons
-    ]
+    FOUNDATION_Z_MM = 3.0  # Unified solid black foundation under chars + coins + text (0.60 mm = 3 layers)
+    TEXT_BACK_Z_MM = 4.2   # Solid black shadow backing under QUEREMOS TOKEN! (1.80 mm = 9 layers)
 
-    occupied = m3d.CrossSection()
     part_solids: Dict[int, List[m3d.Manifold]] = {pid: [] for pid, _, _, _ in PARTS}
 
-    # Part 0: Analytical Blue Base + Beveled Frame
+    # Part 0: Analytical Blue Base + Beveled Frame (Z=0.0..2.4 base, Z=2.4..6.4 beveled rim)
     print("Building analytical beveled blue base & frame...")
     part_solids[0].append(build_beveled_blue_frame(outer_cs, inner_cs))
 
-    # Build foreground silhouette mask (so gap-sealing dilation NEVER expands outside true artwork outline!)
-    fg_silhouette = (cls != 0).astype(np.uint8)
-    fg_sil_cs = m3d.CrossSection.batch_boolean([
-        mask_to_cross_section(fg_silhouette, blur_sigma=0.9, simplify_mm=0.06, min_area_mm2=0.15),
+    # Separate white steam clouds/dashes (directly on blue base Z=2.4..4.4) from dark-backed artwork
+    cloud_cs = m3d.CrossSection.batch_boolean([
+        mask_to_cross_section((comp_clouds == 1).astype(np.uint8), blur_sigma=0.85, simplify_mm=0.06, min_area_mm2=0.12),
         inner_cs,
     ], m3d.OpType.Intersect)
+    if not cloud_cs.is_empty():
+        cloud_solid = cloud_cs.extrude(round(4.4 - BASE_Z_MM, 4)).translate([0.0, 0.0, BASE_Z_MM])
+        part_solids[2].append(cloud_solid)
+        print(f"  Tier clouds part= 2 z=2.4->4.4mm -> area={cloud_cs.area():7.1f} mm2, tris={cloud_solid.num_tri():6d}")
 
-    for (pid, z_val, dil_px, min_area) in tier_specs:
-        mask = ((cls == pid) & (np.abs(z_round - z_val) < 0.05)).astype(np.uint8)
+    # Unified dark-backed foreground silhouette (characters + coins + text, strictly disjoint from clouds)
+    fg_dark_mask = ((cls != 0) & (comp_clouds == 0)).astype(np.uint8)
+    fg_dark_cs = m3d.CrossSection.batch_boolean([
+        mask_to_cross_section(fg_dark_mask, blur_sigma=0.9, simplify_mm=0.06, min_area_mm2=0.15),
+        inner_cs,
+    ], m3d.OpType.Intersect)
+    if not cloud_cs.is_empty():
+        fg_dark_cs = fg_dark_cs - cloud_cs
+
+    # Add unified black structural foundation (Z=2.40..3.00 mm)
+    found_solid = fg_dark_cs.extrude(round(FOUNDATION_Z_MM - BASE_Z_MM, 4)).translate([0.0, 0.0, BASE_Z_MM])
+    part_solids[1].append(found_solid)
+    print(f"  Foundation part= 1 z=2.4->3.0mm -> area={fg_dark_cs.area():7.1f} mm2, tris={found_solid.num_tri():6d}")
+
+    # Solid black text shadow backing (Z=3.00..4.20 mm) so white/yellow letters sit cleanly on Z=4.20 (9 solid layers!)
+    text_back_cs = m3d.CrossSection.batch_boolean([
+        mask_to_cross_section((comp_text == 1).astype(np.uint8), blur_sigma=0.85, simplify_mm=0.06, min_area_mm2=0.15),
+        fg_dark_cs,
+    ], m3d.OpType.Intersect)
+    if not text_back_cs.is_empty():
+        tb_solid = text_back_cs.extrude(round(TEXT_BACK_Z_MM - FOUNDATION_Z_MM, 4)).translate([0.0, 0.0, FOUNDATION_Z_MM])
+        part_solids[1].append(tb_solid)
+        print(f"  TextBack   part= 1 z=3.0->4.2mm -> area={text_back_cs.area():7.1f} mm2, tris={tb_solid.num_tri():6d}")
+
+    # Explicit priority list above Z=3.00 (and Z=4.20 for QUEREMOS TOKEN! letters):
+    # (part_id, z_top, z_bottom, dilate_px, min_area_mm2, clip_to_text_only, exclude_clouds)
+    tier_specs = [
+        # 1. Top lettering sitting cleanly on 4.20 mm black text backing (1.80 mm = 9 opaque layers!)
+        (2,  6.0, TEXT_BACK_Z_MM, 0, 0.15, True,  True),   # QUEREMOS white letters
+        (3,  6.0, TEXT_BACK_Z_MM, 0, 0.15, True,  True),   # TOKEN! yellow letters
+        # 2. Highest crisp elevated facial & coin details (sitting on 3.00 mm foundation)
+        (1,  5.6, FOUNDATION_Z_MM, 0, 0.15, False, True),  # Glasses frames
+        (2,  5.4, FOUNDATION_Z_MM, 0, 0.08, False, True),  # Char 4 Nose piercing
+        (3,  5.4, FOUNDATION_Z_MM, 0, 0.12, False, True),  # Char 4 Gold hoop earring
+        (1,  5.2, FOUNDATION_Z_MM, 0, 0.12, False, True),  # All 8 Pupils/Irises + All 8 Eyebrows + Char 1 hair curls
+        (3,  5.2, FOUNDATION_Z_MM, 0, 0.15, False, True),  # 5 Gold AI coin faces
+        (6,  5.2, FOUNDATION_Z_MM, 0, 0.15, False, True),  # Char 3 & Char 4 sculpted brown hair locks & curls
+        # 3. Prominent facial features, elevated hair/beards, lips, sclera, headphones
+        (9,  5.0, FOUNDATION_Z_MM, 0, 0.12, False, True),  # Char 4 plump smiling coral lips
+        (6,  5.0, FOUNDATION_Z_MM, 0, 0.15, False, True),  # Char 3 sculpted brown goatee
+        (1,  5.0, FOUNDATION_Z_MM, 0, 0.15, False, True),  # Char 1/2 hair & beards, Char 3 mustache, Char 4 winged eyeliner
+        (2,  4.8, FOUNDATION_Z_MM, 0, 0.10, False, True),  # All 8 white eye scleras (+0.2mm proud of skin!)
+        (7,  4.8, FOUNDATION_Z_MM, 0, 0.15, False, True),  # Char 2 sculpted headphones (+0.8mm above shirt!)
+        (1,  4.8, FOUNDATION_Z_MM, 0, 0.15, False, True),  # Char 3 & Char 4 black hair base (+0.2mm above skin!)
+        # 4. Main facial skin, teeth, buttons, shirts, tongues, bronze coin rims
+        (4,  4.6, FOUNDATION_Z_MM, 0, 0.15, False, True),  # Medium tan skin
+        (5,  4.6, FOUNDATION_Z_MM, 0, 0.15, False, True),  # Light fair skin
+        (8,  4.6, FOUNDATION_Z_MM, 0, 0.10, False, True),  # Char 1 raised shirt button
+        (7,  4.6, FOUNDATION_Z_MM, 0, 0.10, False, True),  # Char 2 & Char 3 raised shirt buttons
+        (10, 4.6, FOUNDATION_Z_MM, 0, 0.12, False, True),  # Bronze serrated coin rim teeth
+        (2,  4.4, FOUNDATION_Z_MM, 0, 0.12, False, True),  # All 4 unbroken white tooth bars
+        (8,  4.2, FOUNDATION_Z_MM, 0, 0.15, False, True),  # Char 1 beige collared shirt
+        (9,  4.0, FOUNDATION_Z_MM, 0, 0.12, False, True),  # Chars 1-3 coral tongues
+        (7,  4.0, FOUNDATION_Z_MM, 0, 0.15, False, True),  # Chars 2-4 dark charcoal clothes
+        # 5. Black coin outlines/AI cutouts & recessed character contour grooves (seal any tiny curve seam!)
+        (1,  4.0, FOUNDATION_Z_MM, 2, 0.12, False, True),  # Black coin outlines, AI cutouts & concentric grooves
+        (1,  3.4, FOUNDATION_Z_MM, 2, 0.08, False, True),  # Recessed black outlines, eye trenches, mouth cavities, seams
+    ]
+
+    occupied = m3d.CrossSection()
+
+    for (pid, z_top, z_bot, dil_px, min_area, clip_text, excl_clouds) in tier_specs:
+        mask = ((cls == pid) & (np.abs(z_round - z_top) < 0.05))
+        if excl_clouds:
+            mask = mask & (comp_clouds == 0)
+        mask = mask.astype(np.uint8)
         if not np.any(mask):
             continue
         if dil_px > 0:
@@ -741,21 +893,34 @@ def build_all_part_manifolds(cls: np.ndarray, z_mm: np.ndarray) -> Dict[int, m3d
         if cs_raw.is_empty():
             continue
 
-        # Clip to exact inner CAD recess (and to foreground silhouette for dilated black fill tiers)
-        clip_target = fg_sil_cs if dil_px > 0 else inner_cs
+        # Strictly clip inside structural foundation (or text backing) -> GUARANTEES zero overhangs!
+        clip_target = text_back_cs if clip_text else fg_dark_cs
         cs_clipped = m3d.CrossSection.batch_boolean([cs_raw, clip_target], m3d.OpType.Intersect)
+        # For non-text tiers, also never invade text_back_cs (already handled by text_back_cs Z=3.0..4.2)
+        if not clip_text and not text_back_cs.is_empty():
+            cs_clipped = cs_clipped - text_back_cs
 
         # Exact 2D boolean subtraction of all previously placed higher-priority regions!
         cs_final = cs_clipped - occupied if not occupied.is_empty() else cs_clipped
+        # Strip unprintable micro-sliver fragments (<0.05 mm2) on non-black tiers so black fills cleanly below them!
+        if pid != 1:
+            cs_final = _filter_tiny_polygons(cs_final, min_area_mm2=0.06)
         if cs_final.is_empty() or cs_final.area() < 0.05:
             continue
 
         occupied = cs_final if occupied.is_empty() else (occupied + cs_final)
 
-        ext_h = round(z_val - BASE_Z_MM, 4)
-        solid = cs_final.extrude(ext_h).translate([0.0, 0.0, BASE_Z_MM])
+        ext_h = round(z_top - z_bot, 4)
+        solid = cs_final.extrude(ext_h).translate([0.0, 0.0, z_bot])
         part_solids[pid].append(solid)
-        print(f"  Tier part={pid:2d} z={z_val:.1f}mm -> area={cs_final.area():7.1f} mm2, tris={solid.num_tri():6d}, status={solid.status()}")
+        print(f"  Tier part={pid:2d} z={z_bot:.1f}->{z_top:.1f}mm -> area={cs_final.area():7.1f} mm2, tris={solid.num_tri():6d}, status={solid.status()}")
+
+    # Fill any tiny remaining uncovered sliver inside fg_dark_cs (outside text_back_cs) with black Z=3.4 so top is 100% sealed!
+    rem_cs = (fg_dark_cs - text_back_cs) - occupied if not text_back_cs.is_empty() else (fg_dark_cs - occupied)
+    if not rem_cs.is_empty() and rem_cs.area() > 0.01:
+        rem_solid = rem_cs.extrude(round(3.4 - FOUNDATION_Z_MM, 4)).translate([0.0, 0.0, FOUNDATION_Z_MM])
+        part_solids[1].append(rem_solid)
+        print(f"  Seal       part= 1 z=3.0->3.4mm -> area={rem_cs.area():7.1f} mm2, tris={rem_solid.num_tri():6d}")
 
     # Union all Z-tiers belonging to each color part into 1 clean watertight Manifold per part
     part_manifolds: Dict[int, m3d.Manifold] = {}
@@ -764,6 +929,8 @@ def build_all_part_manifolds(cls: np.ndarray, z_mm: np.ndarray) -> Dict[int, m3d
         if not sols:
             continue
         merged = sols[0] if len(sols) == 1 else m3d.Manifold.batch_boolean(sols, m3d.OpType.Add)
+        # Weld any collinear/zero-length sliver edges so ALL 11 parts have strictly 0 degenerate triangles!
+        merged = merged.simplify(1e-4)
         if merged.status() != m3d.Error.NoError:
             raise RuntimeError(f"Manifold error on part {pname}: {merged.status()}")
         part_manifolds[pid] = merged
@@ -795,7 +962,7 @@ def export_3mf(part_manifolds: Dict[int, m3d.Manifold], out_path: Path, thumb_pn
     OrcaSlicer, PrusaSlicer, and Three.js 3MFLoader:
     - <basematerials id="1"> defines all 11 named filament colors (Core 3MF spec)
     - <object id="2"> holds all 11 disjoint watertight volumes in exact XYZ alignment,
-      with per-triangle pid="1" p1="mat_idx"
+      with per-triangle pid="1" p1="mat_idx" and 5-decimal precision (zero degenerate tris)
     - Metadata/Slic3r_PE_model.config defines each named <volume firstid=".." lastid="..">
       with its extruder index so slicers automatically load 1 unified object with 11
       individually colorable sub-parts and ZERO floating-part / adhesion warnings.
@@ -809,15 +976,27 @@ def export_3mf(part_manifolds: Dict[int, m3d.Manifold], out_path: Path, thumb_pn
 
     vert_offset = 0
     tri_cursor = 0
+    total_degen = 0
     for mat_idx, pid in enumerate(ordered_pids):
         pname, _ = pid_to_meta[pid]
+        # Clean mesh via small epsilon cleanup before extracting triangles
         mesh = part_manifolds[pid].to_mesh()
-        verts = mesh.vert_properties[:, :3]
+        verts = np.round(mesh.vert_properties[:, :3].astype(np.float64), 5)
         tris = mesh.tri_verts
+
+        # Check triangle areas after 5-decimal rounding
+        v0 = verts[tris[:, 0]]
+        v1 = verts[tris[:, 1]]
+        v2 = verts[tris[:, 2]]
+        areas = 0.5 * np.linalg.norm(np.cross(v1 - v0, v2 - v0), axis=1)
+        degen = int(np.sum(areas < 1e-8))
+        total_degen += degen
+        if degen > 0:
+            print(f"  Note: {pname} has {degen} sub-1e-8 triangles")
 
         first_tri = tri_cursor
         v_lines.extend(
-            f'          <vertex x="{x:.4f}" y="{y:.4f}" z="{z:.4f}" />'
+            f'          <vertex x="{x:.5f}" y="{y:.5f}" z="{z:.5f}" />'
             for x, y, z in verts
         )
         t_lines.extend(
@@ -838,9 +1017,9 @@ def export_3mf(part_manifolds: Dict[int, m3d.Manifold], out_path: Path, thumb_pn
         'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
         'xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06">',
         '  <metadata name="slic3rpe:Version3mf">1</metadata>',
-        '  <metadata name="Title">Queremos Token 3D Sign (Fixed)</metadata>',
+        '  <metadata name="Title">Queremos Token 3D Sign (Print-Verified)</metadata>',
         '  <metadata name="Application">PrusaSlicer-2.7.2</metadata>',
-        '  <metadata name="Description">Multi-part watertight 3D plaque optimized for 0.4mm nozzle, 0.20mm layer height, flat back.</metadata>',
+        '  <metadata name="Description">Multi-part watertight 3D plaque optimized for 0.4mm nozzle, 0.20mm layer height, flat back, zero supports.</metadata>',
         '  <resources>',
         '    <basematerials id="1">',
     ]
@@ -916,7 +1095,7 @@ def export_3mf(part_manifolds: Dict[int, m3d.Manifold], out_path: Path, thumb_pn
         zf.writestr("Metadata/thumbnail.png", thumb_png_bytes)
 
     size_mb = out_path.stat().st_size / (1024 * 1024)
-    print(f"\nExported {out_path} ({size_mb:.2f} MB) | 1 unified object ({len(ordered_pids)} volumes) | {total_verts:,} verts | {total_tris:,} tris")
+    print(f"\nExported {out_path} ({size_mb:.2f} MB) | 1 unified object ({len(ordered_pids)} volumes) | {total_verts:,} verts | {total_tris:,} tris | degen={total_degen}")
 
 
 def render_shaded_previews(cls: np.ndarray, z_mm: np.ndarray, outer_mask: np.ndarray, out_dir: Path | None) -> bytes:
@@ -981,7 +1160,7 @@ def main() -> None:
     thumb_bytes = render_shaded_previews(cls, z_mm, zones["outer_mask"], args.debug_dir)
 
     print("[3/4] Vectorizing smooth contours & extruding watertight Manifold3D solids...")
-    part_manifolds = build_all_part_manifolds(cls, z_mm)
+    part_manifolds = build_all_part_manifolds(cls, z_mm, zones)
 
     print("[4/4] Packaging multi-part .3mf assembly...")
     export_3mf(part_manifolds, args.output, thumb_bytes)

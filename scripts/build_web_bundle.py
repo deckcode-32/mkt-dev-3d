@@ -550,20 +550,24 @@ def build_modular_geometry(ref_path: Path, debug_dir: Path | None = None) -> Tup
     def build_ext_char_solids(em: np.ndarray, ec: np.ndarray, ez: np.ndarray, z_offset: float) -> Dict[int, m3d.Manifold]:
         char_tiers = [
             (1, 5.6, 0, 0.12),  # Glasses
-            (1, 5.0, 0, 0.10),  # Pupils & Eyebrows
-            (2, 5.2, 0, 0.08),  # Nose piercing
-            (3, 5.2, 0, 0.10),  # Gold earring
-            (2, 4.6, 0, 0.10),  # Eye sclera
-            (2, 4.4, 0, 0.12),  # Teeth
-            (9, 4.8, 0, 0.12),  # Lips
-            (9, 4.0, 0, 0.12),  # Tongues
-            (6, 4.8, 0, 0.12),  # Brown hair curls
+            (2, 5.4, 0, 0.08),  # Nose piercing
+            (3, 5.4, 0, 0.10),  # Gold earring
+            (1, 5.2, 0, 0.10),  # Pupils, Eyebrows & Char 1 hair curls
+            (6, 5.2, 0, 0.12),  # Sculpted brown hair curls & locks
+            (9, 5.0, 0, 0.12),  # Char 4 smiling lips
+            (6, 5.0, 0, 0.12),  # Char 3 brown goatee
+            (1, 5.0, 0, 0.12),  # Beards, mustache, Char 1/2 hair, Char 4 eyeliner
+            (2, 4.8, 0, 0.10),  # White eye sclera
+            (7, 4.8, 0, 0.15),  # Headphones
+            (1, 4.8, 0, 0.15),  # Char 3/4 black hair base
             (4, 4.6, 0, 0.15),  # Medium skin
             (5, 4.6, 0, 0.15),  # Light skin
+            (8, 4.6, 0, 0.10),  # Char 1 button
+            (7, 4.6, 0, 0.10),  # Char 2/3 buttons
+            (2, 4.4, 0, 0.12),  # Teeth
             (8, 4.2, 0, 0.15),  # Beige shirt
-            (7, 4.6, 0, 0.15),  # Headphones
+            (9, 4.0, 0, 0.12),  # Tongues
             (7, 4.0, 0, 0.15),  # Charcoal shirts
-            (1, 4.2, 2, 0.15),  # Black hair & beards
             (1, 3.4, 2, 0.10),  # Recessed grooves & outlines
         ]
         z_round = np.round(ez, 1)
