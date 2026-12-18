@@ -1,0 +1,1425 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>QUEREMOS TOKEN! — Placa 3D Interativa</title>
+  <meta name="description" content="Experiência 3D interativa modular da placa QUEREMOS TOKEN! com paralaxe, modo raiva ao sacudir o celular, chuva de tokens 3D com gravidade e balões cartunizados." />
+  <meta name="theme-color" content="#0d131d" />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='2' width='26' height='28' rx='5' fill='%23156EC4' stroke='%23F5C518' stroke-width='2.5'/%3E%3Ctext x='16' y='20' font-family='sans-serif' font-weight='900' font-size='11' fill='%23F5F3EF' text-anchor='middle'%3EAI%3C/text%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+      }
+    }
+  </script>
+
+  <style>
+    :root {
+      --bg-deep: #0b1018;
+      --bg-mid: #162235;
+      --ink: #18181a;
+      --cream: #fffdf5;
+      --gold: #f5c518;
+      --blue: #156ec4;
+      --coral: #e04646;
+      --calm: #2dd4bf;
+      --surface: rgba(15, 22, 34, 0.78);
+      --border: rgba(255, 255, 255, 0.13);
+      --text: #f3f6fb;
+      --muted: #9aa8bc;
+      --font-ui: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-comic: "Fredoka", "Comic Sans MS", "Trebuchet MS", system-ui, sans-serif;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 42%, var(--bg-mid) 0%, #0f1724 58%, var(--bg-deep) 100%);
+      color: var(--text);
+      font-family: var(--font-ui);
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #stage {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    #stage canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Loading veil */
+    #loader {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: radial-gradient(circle at 50% 45%, #17253a 0%, #0b1018 75%);
+      transition: opacity 0.4s ease, visibility 0.4s ease;
+    }
+
+    #loader.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .loader-coin {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: linear-gradient(145deg, #ffe269, #e6a80e);
+      border: 3.5px solid var(--ink);
+      box-shadow: 0 5px 0 var(--ink);
+      display: grid;
+      place-items: center;
+      font-family: var(--font-comic);
+      font-weight: 700;
+      font-size: 20px;
+      color: var(--ink);
+      animation: coinSpin 1s ease-in-out infinite;
+    }
+
+    @keyframes coinSpin {
+      0%, 100% { transform: translateY(0) rotateY(0deg); }
+      50% { transform: translateY(-9px) rotateY(180deg); }
+    }
+
+    .loader-label {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: var(--muted);
+    }
+
+    /* Top minimal HUD */
+    .hud-top {
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top));
+      left: 14px;
+      right: 14px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      pointer-events: none;
+    }
+
+    .brand-chip {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 13px;
+      border-radius: 999px;
+      background: var(--surface);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28);
+    }
+
+    .brand-chip h1 {
+      font-family: var(--font-comic);
+      font-size: 14.5px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: var(--cream);
+    }
+
+    .top-right {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Compact rage meter */
+    .rage-meter {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      background: var(--surface);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      opacity: 0.35;
+      transform: scale(0.96);
+      transition: opacity 0.25s ease, transform 0.2s ease, border-color 0.25s ease;
+    }
+
+    .rage-meter.active {
+      opacity: 1;
+      transform: scale(1);
+      border-color: rgba(224, 70, 70, 0.55);
+    }
+
+    .rage-label {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #fca5a5;
+    }
+
+    .rage-track {
+      width: 58px;
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      overflow: hidden;
+    }
+
+    .rage-fill {
+      width: 0%;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #f59e0b, #ef4444);
+      transition: width 0.08s linear;
+    }
+
+    .icon-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--text);
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 999px;
+      font-family: var(--font-ui);
+      font-size: 12.5px;
+      font-weight: 650;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+      transition: transform 0.14s ease, background 0.16s ease, border-color 0.16s ease;
+    }
+
+    .icon-btn:hover {
+      background: rgba(26, 36, 54, 0.92);
+      border-color: rgba(255, 255, 255, 0.26);
+    }
+
+    .icon-btn:active {
+      transform: scale(0.95);
+    }
+
+    /* Bottom action dock */
+    .hud-bottom {
+      position: fixed;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      width: min(94vw, 440px);
+      pointer-events: none;
+    }
+
+    .dock {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .btn-shake {
+      appearance: none;
+      border: 3px solid var(--ink);
+      background: linear-gradient(180deg, #ffd84d 0%, #f5b700 100%);
+      color: var(--ink);
+      font-family: var(--font-comic);
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      padding: 9px 20px;
+      border-radius: 999px;
+      box-shadow: 0 4px 0 var(--ink), 0 10px 24px rgba(0, 0, 0, 0.35);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.15s ease;
+    }
+
+    .btn-shake:hover {
+      filter: brightness(1.06);
+    }
+
+    .btn-shake:active,
+    .btn-shake.pulsing {
+      transform: translateY(3px) scale(0.98);
+      box-shadow: 0 1px 0 var(--ink), 0 4px 12px rgba(0, 0, 0, 0.3);
+    }
+
+    .btn-motion {
+      appearance: none;
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
+      background: var(--surface);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--text);
+      font-family: var(--font-ui);
+      font-size: 12.5px;
+      font-weight: 650;
+      padding: 9px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+    }
+
+    .btn-motion.enabled {
+      border-color: rgba(45, 212, 191, 0.55);
+      color: #5eead4;
+      background: rgba(13, 38, 38, 0.8);
+    }
+
+    .hint-pill {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: rgba(226, 232, 240, 0.78);
+      background: rgba(11, 16, 24, 0.65);
+      padding: 4px 12px;
+      border-radius: 999px;
+      text-align: center;
+      transition: opacity 0.4s ease;
+    }
+
+    /* Cartoon Comic Speech Bubble Overlay */
+    #bubble-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 25;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .comic-bubble {
+      position: absolute;
+      z-index: 5;
+      left: 0;
+      top: 0;
+      max-width: min(295px, 84vw);
+      padding: 13px 17px 14px;
+      border-radius: 22px;
+      background: var(--cream);
+      color: var(--ink);
+      border: 3.5px solid var(--ink);
+      box-shadow: 5px 5px 0 var(--ink), 0 14px 32px rgba(0, 0, 0, 0.42);
+      font-family: var(--font-comic);
+      font-size: 17px;
+      font-weight: 700;
+      line-height: 1.24;
+      letter-spacing: 0.01em;
+      pointer-events: auto;
+      cursor: pointer;
+      opacity: 0;
+      transform-origin: center bottom;
+      transform: translate(-50%, -100%) scale(0.55);
+      transition: opacity 0.18s ease, transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+      visibility: hidden;
+    }
+
+    .comic-bubble.visible {
+      opacity: 1;
+      visibility: visible;
+      transform: translate(-50%, -100%) scale(1);
+    }
+
+    .comic-bubble.calm-style {
+      background: #f0fdf9;
+      border-color: var(--ink);
+      box-shadow: 5px 5px 0 var(--ink), 0 12px 28px rgba(13, 148, 136, 0.28);
+    }
+
+    .comic-bubble.angry-style {
+      background: #fffbeb;
+    }
+
+    .bubble-accent {
+      position: absolute;
+      top: -11px;
+      right: 14px;
+      padding: 1px 8px;
+      border-radius: 999px;
+      border: 2.5px solid var(--ink);
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      background: var(--gold);
+      color: var(--ink);
+    }
+
+    .comic-bubble.calm-style .bubble-accent {
+      background: #5eead4;
+      color: var(--ink);
+    }
+
+    .bubble-tail {
+      position: absolute;
+      bottom: -17px;
+      left: 50%;
+      width: 26px;
+      height: 18px;
+      transform: translateX(-50%);
+      pointer-events: none;
+    }
+
+    /* Floating comic anger marks (💢) spawned ONLY over angry chars 1-3 during shake */
+    .anger-mark {
+      position: absolute;
+      z-index: 1;
+      font-size: 26px;
+      font-weight: 900;
+      pointer-events: none;
+      filter: drop-shadow(2px 2px 0 #18181a);
+      will-change: transform, opacity;
+    }
+
+    @media (max-width: 520px) {
+      .brand-chip h1 { font-size: 13px; }
+      .rage-track { width: 42px; }
+      .comic-bubble { font-size: 15.5px; padding: 11px 15px; max-width: min(268px, 86vw); }
+      .btn-shake { font-size: 14px; padding: 8px 16px; }
+      .btn-motion { font-size: 12px; padding: 8px 12px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="stage" aria-label="Placa 3D interativa QUEREMOS TOKEN"></div>
+
+  <!-- Loading Overlay -->
+  <div id="loader" role="status" aria-live="polite">
+    <div class="loader-coin">AI</div>
+    <div id="loader-text" class="loader-label">Montando placa 3D modular...</div>
+  </div>
+
+  <!-- Top Minimal HUD -->
+  <header class="hud-top">
+    <div class="brand-chip">
+      <h1>QUEREMOS TOKEN!</h1>
+    </div>
+    <div class="top-right">
+      <div id="rage-meter" class="rage-meter" aria-label="Nível de raiva">
+        <span class="rage-label">Raiva</span>
+        <div class="rage-track"><div id="rage-fill" class="rage-fill"></div></div>
+      </div>
+      <button id="btn-replay" class="icon-btn" type="button" title="Rever animação de entrada">↺ Replay</button>
+    </div>
+  </header>
+
+  <!-- Cartoon Speech Bubble & Comic Effects Layer -->
+  <div id="bubble-layer">
+    <div id="speech-bubble" class="comic-bubble" role="dialog" aria-live="polite">
+      <span id="bubble-tag" class="bubble-accent">Fala</span>
+      <div id="bubble-text"></div>
+      <svg id="bubble-tail" class="bubble-tail" viewBox="0 0 26 18" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path id="tail-fill" d="M3 0 L13 15 L23 0 Z" fill="#FFFDF5" />
+        <path d="M2 0 L13 15.5 L24 0" stroke="#18181A" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round" />
+      </svg>
+    </div>
+  </div>
+
+  <!-- Bottom Interactive Controls -->
+  <footer class="hud-bottom">
+    <div class="dock">
+      <button id="btn-shake" class="btn-shake" type="button">Sacudir! 🪙</button>
+      <button id="btn-motion" class="btn-motion" type="button">Ativar Movimento 📱</button>
+    </div>
+    <div id="hint-pill" class="hint-pill">Toque em cada personagem · Incline ou sacuda o celular</div>
+  </footer>
+
+  <!-- Embedded Modular 3D Geometry Payload (Self-Contained Single File) -->
+  <script id="plaque-manifest" type="application/json">__MANIFEST_JSON__</script>
+  <script id="plaque-geometry-b64" type="text/plain">__GEOMETRY_GZIP_B64__</script>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    // -----------------------------------------------------------------------
+    // 1. Decode embedded gzipped modular 3D geometry natively in browser
+    // -----------------------------------------------------------------------
+    async function decodeGeometryPayload() {
+      const manifest = JSON.parse(document.getElementById('plaque-manifest').textContent);
+      const b64 = document.getElementById('plaque-geometry-b64').textContent.trim();
+      const binStr = atob(b64);
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+
+      if (typeof DecompressionStream !== 'undefined') {
+        const ds = new DecompressionStream('gzip');
+        const stream = new Blob([bytes]).stream().pipeThrough(ds);
+        const ab = await new Response(stream).arrayBuffer();
+        return { manifest, buffer: ab };
+      }
+      throw new Error('Navegador sem suporte a DecompressionStream(gzip).');
+    }
+
+    // -----------------------------------------------------------------------
+    // 2. Scene, Renderer (with WebGL Stencil enabled for zero-cut masking!), Lights
+    // -----------------------------------------------------------------------
+    const stageEl = document.getElementById('stage');
+    const loaderEl = document.getElementById('loader');
+    const loaderTextEl = document.getElementById('loader-text');
+    const rageMeterEl = document.getElementById('rage-meter');
+    const rageFillEl = document.getElementById('rage-fill');
+    const btnShake = document.getElementById('btn-shake');
+    const btnMotion = document.getElementById('btn-motion');
+    const btnReplay = document.getElementById('btn-replay');
+    const hintPill = document.getElementById('hint-pill');
+    const bubbleLayer = document.getElementById('bubble-layer');
+    const bubbleEl = document.getElementById('speech-bubble');
+    const bubbleTagEl = document.getElementById('bubble-tag');
+    const bubbleTextEl = document.getElementById('bubble-text');
+    const bubbleTailEl = document.getElementById('bubble-tail');
+    const tailFillEl = document.getElementById('tail-fill');
+
+    const scene = new THREE.Scene();
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true,
+      stencil: true,
+      powerPreference: 'high-performance',
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.localClippingEnabled = true;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    stageEl.appendChild(renderer.domElement);
+
+    // Camera looks directly at the upright 3D plaque (X right, Y up, Z forward toward viewer!)
+    const camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 1, 2000);
+
+    function fitCamera() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+
+      // Compute ideal distance so 160x210 mm plaque sits cleanly ABOVE bottom buttons on mobile & desktop!
+      const vFovRad = THREE.MathUtils.degToRad(camera.fov);
+      const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * camera.aspect);
+      const padH = w < 640 ? 298 : 288;
+      const padW = w < 640 ? 186 : 220;
+      const distV = (padH / 2) / Math.tan(vFovRad / 2);
+      const distH = (padW / 2) / Math.tan(hFovRad / 2);
+      const dist = Math.max(distV, distH);
+
+      const yCenter = w < 640 ? -10 : -11;
+      camera.position.set(0, yCenter, dist);
+      camera.lookAt(0, yCenter, 0);
+    }
+    fitCamera();
+
+    // Studio lighting designed for vibrant PLA cartoon look + gleaming 3D tokens
+    const hemi = new THREE.HemisphereLight(0xf8fbff, 0x1e293b, 1.05);
+    scene.add(hemi);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.55);
+    keyLight.position.set(-120, 155, 290);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.camera.near = 60;
+    keyLight.shadow.camera.far = 700;
+    keyLight.shadow.camera.left = -140;
+    keyLight.shadow.camera.right = 140;
+    keyLight.shadow.camera.top = 140;
+    keyLight.shadow.camera.bottom = -140;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.55);
+    rimLight.position.set(160, -100, 190);
+    scene.add(rimLight);
+
+    // Master plaque pivot (tilts smoothly with parallax + micro camera-shake)
+    const plaqueRoot = new THREE.Group();
+    scene.add(plaqueRoot);
+
+    // Flying 3D physics AI tokens group (in world space, OUTSIDE stencil clipping!)
+    const tokenWorldGroup = new THREE.Group();
+    scene.add(tokenWorldGroup);
+
+    // -----------------------------------------------------------------------
+    // 3. Build Modular 3D Scene Graph from Decoded Payload
+    // -----------------------------------------------------------------------
+    const letters = [];      // { group, order, row, basePos }
+    const coins = [];        // { group, order, cx, cy }
+    const clouds = [];       // { group, order, cx, cy }
+    const characters = [];   // { id, group, hitMeshes, skinMats, canRage, headAnchor, speech, order, clipPlane, pMultX, pMultY }
+    let dashesTopGroup = null;
+    let dashesRageGroup = null;
+    let coinPrefabGroup = null;
+
+    // Stencil helpers so inner modular elements NEVER leak outside rounded blue rim (ZERO dry cuts!)
+    function makeInnerMaterial(hexColor, extra = {}) {
+      return new THREE.MeshStandardMaterial({
+        color: new THREE.Color(hexColor),
+        roughness: 0.45,
+        metalness: 0.04,
+        side: THREE.DoubleSide,
+        stencilWrite: true,
+        stencilRef: 1,
+        stencilFunc: THREE.EqualStencilFunc,
+        stencilFail: THREE.KeepStencilOp,
+        stencilZFail: THREE.KeepStencilOp,
+        stencilZPass: THREE.KeepStencilOp,
+        ...extra,
+      });
+    }
+
+    function buildGeometryFromPart(part, buffer, qScale) {
+      const i16 = new Int16Array(buffer, part.vOff, part.nVerts * 3);
+      const idx = part.iBytes === 4
+        ? new Uint32Array(buffer, part.iOff, part.nTris * 3)
+        : new Uint16Array(buffer, part.iOff, part.nTris * 3);
+
+      // Expand to non-indexed flat-shaded triangles for crisp CAD edges & sparkling facets
+      const pos = new Float32Array(part.nTris * 9);
+      const inv = 1.0 / qScale;
+      for (let t = 0; t < part.nTris * 3; t++) {
+        const vi = idx[t] * 3;
+        const po = t * 3;
+        pos[po]     = i16[vi]     * inv;
+        pos[po + 1] = i16[vi + 1] * inv;
+        pos[po + 2] = i16[vi + 2] * inv;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    // Back-face clipping plane in plaque space: hides anything receding behind the blue backplate (Z < 2.32 mm)
+    // Transformed dynamically with plaqueRoot each frame!
+    const localBackPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -2.30);
+    const worldBackPlane = new THREE.Plane();
+    const tmpMat4 = new THREE.Matrix4();
+
+    // -----------------------------------------------------------------------
+    // 4. 3D Gravity Token Rain Pool + Cartoon Anger Puffs
+    // -----------------------------------------------------------------------
+    const TOKEN_POOL_SIZE = 34;
+    const tokenPool = [];
+    const angerMarks = [];
+
+    function initTokenPool() {
+      if (!coinPrefabGroup) return;
+      for (let i = 0; i < TOKEN_POOL_SIZE; i++) {
+        const clone = coinPrefabGroup.clone(true);
+        clone.visible = false;
+        clone.renderOrder = 10;
+        tokenWorldGroup.add(clone);
+        tokenPool.push({
+          mesh: clone,
+          active: false,
+          x: 0, y: 0, z: 0,
+          vx: 0, vy: 0, vz: 0,
+          rx: 0, ry: 0, rz: 0,
+          vrx: 0, vry: 0, vrz: 0,
+          life: 0,
+        });
+      }
+    }
+
+    function spawnTokens(count, strength = 1.0) {
+      let spawned = 0;
+      for (let i = 0; i < tokenPool.length && spawned < count; i++) {
+        const t = tokenPool[i];
+        if (t.active) continue;
+        t.active = true;
+        t.life = 0;
+        t.x = (Math.random() - 0.5) * 118;
+        t.y = -35 + Math.random() * 100;
+        t.z = 12 + Math.random() * 16;
+        t.vx = (Math.random() - 0.5) * (150 + 95 * strength);
+        t.vy = (220 + Math.random() * 165) * (0.85 + 0.35 * strength);
+        t.vz = 35 + Math.random() * 95;
+        t.rx = Math.random() * Math.PI * 2;
+        t.ry = Math.random() * Math.PI * 2;
+        t.rz = Math.random() * Math.PI * 2;
+        t.vrx = (Math.random() - 0.5) * 14;
+        t.vry = (Math.random() - 0.5) * 14;
+        t.vrz = (Math.random() - 0.5) * 10;
+        t.mesh.position.set(t.x, t.y, t.z);
+        t.mesh.rotation.set(t.rx, t.ry, t.rz);
+        t.mesh.scale.setScalar(0.75 + Math.random() * 0.45);
+        t.mesh.visible = true;
+        spawned++;
+      }
+    }
+
+    function spawnAngerMark() {
+      // STRICTLY ONLY over angry characters (char_1, char_2, char_3) — NEVER char_4!
+      const angryChars = characters.filter((c) => c.canRage);
+      if (!angryChars.length || angerMarks.length > 14) return;
+      const target = angryChars[Math.floor(Math.random() * angryChars.length)];
+      const el = document.createElement('div');
+      el.className = 'anger-mark';
+      el.textContent = Math.random() > 0.35 ? '💢' : '💨';
+      bubbleLayer.appendChild(el);
+      angerMarks.push({
+        el,
+        localPos: new THREE.Vector3(
+          target.headAnchor.x + (Math.random() - 0.5) * 26,
+          target.headAnchor.y + 8 + Math.random() * 12,
+          10
+        ),
+        vy: 30 + Math.random() * 26,
+        vx: (Math.random() - 0.5) * 18,
+        age: 0,
+        maxAge: 0.75 + Math.random() * 0.45,
+      });
+    }
+
+    // -----------------------------------------------------------------------
+    // 5. Animation, Parallax, Rage & Speech Bubble State
+    // -----------------------------------------------------------------------
+    let animStartTime = 0;
+    let rage = 0;
+    let ragePeakTime = 0;
+    let markCooldown = 0;
+
+    // Parallax targets & smoothed current values [-1, 1]
+    const parallaxTarget = { x: 0, y: 0 };
+    const parallaxCur = { x: 0, y: 0 };
+    let gyroActive = false;
+    let gyroZero = null; // { beta, gamma }
+
+    let activeChar = null;
+    let hoveredChar = null;
+
+    // Easing utilities
+    function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+    function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+    function easeOutQuint(t) { return 1 - Math.pow(1 - t, 5); }
+    function easeOutBack(t, s = 1.45) {
+      const u = t - 1;
+      return 1 + (s + 1) * u * u * u + s * u * u;
+    }
+
+    function startEntranceAnimation() {
+      animStartTime = performance.now();
+      hideSpeechBubble();
+    }
+
+    function triggerShakeImpulse(strength = 0.42) {
+      const s = Math.max(0.2, Math.min(1.0, strength));
+      rage = Math.min(1.0, rage + s * 0.58);
+      ragePeakTime = performance.now();
+
+      // Launch real 3D golden AI tokens upward with gravity!
+      const tokenCount = Math.round(4 + s * 5);
+      spawnTokens(tokenCount, s);
+
+      // Spawn cartoon anger marks ONLY over angry characters 1-3!
+      spawnAngerMark();
+      if (rage > 0.45) spawnAngerMark();
+
+      // Button tactile feedback
+      btnShake.classList.add('pulsing');
+      setTimeout(() => btnShake.classList.remove('pulsing'), 140);
+      if (hintPill) hintPill.style.opacity = '0.45';
+    }
+
+    // Expose deterministic test hook for QA verification
+    window.__triggerShake = (strength = 0.85) => triggerShakeImpulse(strength);
+    window.__getSceneState = () => ({
+      loaded: characters.length === 4,
+      rage,
+      activeTokens: tokenPool.filter((t) => t.active).length,
+      activeSpeech: activeChar ? activeChar.speech : null,
+      activeCharId: activeChar ? activeChar.id : null,
+      char4SkinHex: (() => {
+        const c4 = characters.find((c) => c.id === 'char_4');
+        return c4 && c4.skinMats[0] ? '#' + c4.skinMats[0].mat.color.getHexString() : null;
+      })(),
+      char2SkinHex: (() => {
+        const c2 = characters.find((c) => c.id === 'char_2');
+        return c2 && c2.skinMats[0] ? '#' + c2.skinMats[0].mat.color.getHexString() : null;
+      })(),
+      char1Screen: (() => projectLocalToScreen(characters[0]?.headAnchor))(),
+      char2Screen: (() => projectLocalToScreen(characters[1]?.headAnchor))(),
+      char3Screen: (() => projectLocalToScreen(characters[2]?.headAnchor))(),
+      char4Screen: (() => projectLocalToScreen(characters[3]?.headAnchor))(),
+    });
+
+    // -----------------------------------------------------------------------
+    // 6. Speech Bubble Projection & Click/Tap Raycasting
+    // -----------------------------------------------------------------------
+    const projVec = new THREE.Vector3();
+
+    function projectLocalToScreen(localPt) {
+      if (!localPt) return { x: 0, y: 0 };
+      projVec.copy(localPt);
+      plaqueRoot.localToWorld(projVec);
+      projVec.project(camera);
+      return {
+        x: (projVec.x * 0.5 + 0.5) * window.innerWidth,
+        y: (-projVec.y * 0.5 + 0.5) * window.innerHeight,
+      };
+    }
+
+    function showSpeechBubble(charObj) {
+      activeChar = charObj;
+      bubbleTextEl.textContent = charObj.speech;
+      bubbleEl.classList.remove('calm-style', 'angry-style', 'visible');
+      if (charObj.canRage) {
+        bubbleEl.classList.add('angry-style');
+        bubbleTagEl.textContent = rage > 0.35 ? 'FURIOSO!' : 'RECLAMAÇÃO';
+        tailFillEl.setAttribute('fill', '#FFFBEB');
+      } else {
+        bubbleEl.classList.add('calm-style');
+        bubbleTagEl.textContent = 'DE BOA ✨';
+        tailFillEl.setAttribute('fill', '#F0FDF9');
+      }
+      // Restart pop spring cleanly
+      void bubbleEl.offsetWidth;
+      bubbleEl.classList.add('visible');
+      updateSpeechBubblePosition();
+      if (hintPill) hintPill.style.opacity = '0.45';
+    }
+
+    function hideSpeechBubble() {
+      activeChar = null;
+      bubbleEl.classList.remove('visible');
+    }
+
+    function updateSpeechBubblePosition() {
+      if (!activeChar) return;
+      const headWorld = activeChar.headAnchor.clone();
+      // Add current character local offset so bubble rides smoothly with parallax & rage!
+      headWorld.x += activeChar.group.position.x;
+      headWorld.y += activeChar.group.position.y + 20;
+      const scr = projectLocalToScreen(headWorld);
+
+      const vw = window.innerWidth;
+      const bw = bubbleEl.offsetWidth || 240;
+      const bh = bubbleEl.offsetHeight || 72;
+      const margin = 12;
+
+      const clampedX = Math.max(margin + bw / 2, Math.min(vw - margin - bw / 2, scr.x));
+      const clampedY = Math.max(66 + bh, Math.min(window.innerHeight - 100, scr.y - 12));
+
+      bubbleEl.style.left = `${clampedX}px`;
+      bubbleEl.style.top = `${clampedY}px`;
+
+      // Shift comic tail smoothly toward actual character head X!
+      const tailOffset = Math.max(-(bw / 2 - 26), Math.min(bw / 2 - 26, scr.x - clampedX));
+      bubbleTailEl.style.left = `calc(50% + ${tailOffset.toFixed(1)}px)`;
+    }
+
+    bubbleEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hideSpeechBubble();
+    });
+
+    // Pointer & Touch interaction (distinguishes crisp tap from drag parallax; 100% reliable consecutive clicks)
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    const invPlaqueMat = new THREE.Matrix4();
+    const localHitPt = new THREE.Vector3();
+    let pointerDownPos = null;
+    let isDragging = false;
+    let lastHandledTapMs = 0;
+
+    function getHitCharacter(clientX, clientY) {
+      if (!characters.length) return null;
+      plaqueRoot.updateMatrixWorld(true);
+      const rect = renderer.domElement.getBoundingClientRect();
+      ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(ndc, camera);
+      const allHits = characters.flatMap((c) => c.hitMeshes);
+      const intersects = raycaster.intersectObjects(allHits, false);
+      if (!intersects.length) return null;
+
+      invPlaqueMat.copy(plaqueRoot.matrixWorld).invert();
+      for (const hit of intersects) {
+        // Ignore hits on hidden extended skirts outside the visible inner blue recess!
+        localHitPt.copy(hit.point).applyMatrix4(invPlaqueMat);
+        if (localHitPt.y < -98.0 || localHitPt.x < -73.0 || localHitPt.x > 73.0) continue;
+        const hitCharId = hit.object.userData.charId;
+        const found = characters.find((c) => c.id === hitCharId);
+        if (found) return found;
+      }
+      return null;
+    }
+
+    function handleCanvasTap(clientX, clientY) {
+      const now = performance.now();
+      if (now - lastHandledTapMs < 90) return;
+      lastHandledTapMs = now;
+      const hit = getHitCharacter(clientX, clientY);
+      if (hit) {
+        if (activeChar === hit) {
+          hideSpeechBubble();
+        } else {
+          showSpeechBubble(hit);
+        }
+      } else {
+        hideSpeechBubble();
+      }
+    }
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      pointerDownPos = { x: e.clientX, y: e.clientY, time: performance.now() };
+      isDragging = true;
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!gyroActive) {
+        const nx = (e.clientX / window.innerWidth) * 2 - 1;
+        const ny = -((e.clientY / window.innerHeight) * 2 - 1);
+        parallaxTarget.x = Math.max(-1, Math.min(1, nx));
+        parallaxTarget.y = Math.max(-1, Math.min(1, ny));
+      }
+      if (e.pointerType === 'mouse' && !isDragging && characters.length) {
+        hoveredChar = getHitCharacter(e.clientX, e.clientY);
+        renderer.domElement.style.cursor = hoveredChar ? 'pointer' : 'default';
+      }
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      isDragging = false;
+      if (!pointerDownPos) return;
+      const dx = e.clientX - pointerDownPos.x;
+      const dy = e.clientY - pointerDownPos.y;
+      const dt = performance.now() - pointerDownPos.time;
+      pointerDownPos = null;
+
+      // Clean click / tap detection (< 22 px movement and < 600 ms)
+      if (Math.hypot(dx, dy) < 22 && dt < 600) {
+        handleCanvasTap(e.clientX, e.clientY);
+      }
+    });
+
+    renderer.domElement.addEventListener('click', (e) => {
+      handleCanvasTap(e.clientX, e.clientY);
+    });
+
+    // -----------------------------------------------------------------------
+    // 7. Mobile Gyroscope Parallax & Accelerometer Shake Sensors
+    // -----------------------------------------------------------------------
+    let lastAcc = null;
+    let lastShakeMs = 0;
+
+    function onDeviceOrientation(e) {
+      if (e.gamma === null || e.beta === null) return;
+      gyroActive = true;
+      if (!gyroZero) {
+        gyroZero = { beta: e.beta, gamma: e.gamma };
+      }
+      const dGamma = e.gamma - gyroZero.gamma;
+      const dBeta = e.beta - gyroZero.beta;
+      parallaxTarget.x = Math.max(-1, Math.min(1, dGamma / 24));
+      parallaxTarget.y = Math.max(-1, Math.min(1, -dBeta / 24));
+    }
+
+    function onDeviceMotion(e) {
+      const now = performance.now();
+      const lin = e.acceleration;
+      let mag = 0;
+      if (lin && lin.x !== null && (lin.x !== 0 || lin.y !== 0 || lin.z !== 0)) {
+        mag = Math.hypot(lin.x, lin.y, lin.z);
+        if (mag > 11.5 && now - lastShakeMs > 100) {
+          lastShakeMs = now;
+          triggerShakeImpulse(Math.min(1.0, (mag - 9) / 18));
+        }
+        return;
+      }
+      const acc = e.accelerationIncludingGravity;
+      if (!acc || acc.x === null) return;
+      if (lastAcc) {
+        const delta = Math.hypot(acc.x - lastAcc.x, acc.y - lastAcc.y, acc.z - lastAcc.z);
+        if (delta > 12.5 && now - lastShakeMs > 100) {
+          lastShakeMs = now;
+          triggerShakeImpulse(Math.min(1.0, (delta - 10) / 18));
+        }
+      }
+      lastAcc = { x: acc.x, y: acc.y, z: acc.z };
+    }
+
+    async function enableMotionSensors() {
+      try {
+        if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+          const res = await DeviceMotionEvent.requestPermission();
+          if (res !== 'granted') {
+            btnMotion.textContent = 'Permissão negada';
+            return;
+          }
+        }
+        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+          await DeviceOrientationEvent.requestPermission().catch(() => {});
+        }
+        gyroZero = null;
+        window.addEventListener('deviceorientation', onDeviceOrientation, true);
+        window.addEventListener('devicemotion', onDeviceMotion, true);
+        btnMotion.classList.add('enabled');
+        btnMotion.textContent = 'Sensores Ativos ✓';
+      } catch (err) {
+        console.warn('Sensor activation warning:', err);
+        btnMotion.textContent = 'Use o botão Sacudir';
+      }
+    }
+
+    // On Android / non-iOS browsers that allow sensors directly without permission dialog, attach passively
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission !== 'function') {
+      window.addEventListener('deviceorientation', onDeviceOrientation, true);
+      window.addEventListener('devicemotion', onDeviceMotion, true);
+    }
+
+    btnMotion.addEventListener('click', enableMotionSensors);
+    btnShake.addEventListener('click', () => triggerShakeImpulse(0.55));
+    btnReplay.addEventListener('click', () => startEntranceAnimation());
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        triggerShakeImpulse(0.55);
+      } else if (e.code === 'Escape') {
+        hideSpeechBubble();
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      fitCamera();
+      updateSpeechBubblePosition();
+    });
+
+    // -----------------------------------------------------------------------
+    // 8. Initialize 3D Scene & Run Main 60 FPS Render Loop
+    // -----------------------------------------------------------------------
+    const RAGE_FLUSH_COLOR = new THREE.Color('#dc382c');
+    const RAGE_EMISSIVE = new THREE.Color('#7a120a');
+
+    async function boot() {
+      try {
+        const { manifest, buffer } = await decodeGeometryPayload();
+        const qScale = manifest.qScale;
+
+        for (const g of manifest.groups) {
+          if (g.kind === 'frame') {
+            const grp = new THREE.Group();
+            for (const p of g.parts) {
+              const geo = buildGeometryFromPart(p, buffer, qScale);
+              const mat = new THREE.MeshStandardMaterial({
+                color: new THREE.Color(p.color),
+                roughness: 0.44,
+                metalness: 0.05,
+              });
+              const mesh = new THREE.Mesh(geo, mat);
+              mesh.receiveShadow = true;
+              mesh.renderOrder = 0;
+              grp.add(mesh);
+            }
+            plaqueRoot.add(grp);
+            continue;
+          }
+
+          if (g.kind === 'stencil') {
+            // Exact rounded-rect inner recess mask writes 1 to WebGL stencil buffer
+            for (const p of g.parts) {
+              const geo = buildGeometryFromPart(p, buffer, qScale);
+              const mat = new THREE.MeshBasicMaterial({
+                colorWrite: false,
+                depthWrite: false,
+                depthTest: true,
+                side: THREE.DoubleSide,
+                stencilWrite: true,
+                stencilRef: 1,
+                stencilFunc: THREE.AlwaysStencilFunc,
+                stencilFail: THREE.KeepStencilOp,
+                stencilZFail: THREE.KeepStencilOp,
+                stencilZPass: THREE.ReplaceStencilOp,
+              });
+              const maskMesh = new THREE.Mesh(geo, mat);
+              maskMesh.renderOrder = 1;
+              plaqueRoot.add(maskMesh);
+            }
+            continue;
+          }
+
+          if (g.kind === 'prefab') {
+            const grp = new THREE.Group();
+            for (const p of g.parts) {
+              const geo = buildGeometryFromPart(p, buffer, qScale);
+              const isGold = p.pid === 3;
+              const mat = new THREE.MeshStandardMaterial({
+                color: new THREE.Color(p.color),
+                roughness: isGold ? 0.28 : 0.48,
+                metalness: isGold ? 0.35 : 0.08,
+                side: THREE.DoubleSide,
+              });
+              const mesh = new THREE.Mesh(geo, mat);
+              mesh.castShadow = false;
+              grp.add(mesh);
+            }
+            coinPrefabGroup = grp;
+            continue;
+          }
+
+          // Modular animated inner artwork groups (clipped cleanly by stencil + backPlane)
+          const grp = new THREE.Group();
+          const hitMeshes = [];
+          const skinMats = [];
+          // Per-character top-to-bottom reveal plane (sweeps from head top down to bottom during entrance!)
+          const charLocalClip = g.kind === 'character' ? new THREE.Plane(new THREE.Vector3(0, 1, 0), 200) : null;
+          const charWorldClip = g.kind === 'character' ? new THREE.Plane() : null;
+          const clipList = g.kind === 'character' ? [worldBackPlane, charWorldClip] : [worldBackPlane];
+
+          for (const p of g.parts) {
+            const geo = buildGeometryFromPart(p, buffer, qScale);
+            const mat = makeInnerMaterial(p.color, {
+              clippingPlanes: clipList,
+              roughness: p.pid === 3 ? 0.34 : 0.48,
+              metalness: p.pid === 3 ? 0.22 : 0.04,
+            });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            mesh.renderOrder = 2;
+            if (g.kind === 'character') {
+              mesh.userData.charId = g.id;
+              hitMeshes.push(mesh);
+              if (p.role === 'skin_rage' || p.role === 'skin_calm') {
+                skinMats.push({
+                  mat,
+                  baseColor: new THREE.Color(p.color),
+                  role: p.role,
+                });
+              }
+            }
+            grp.add(mesh);
+          }
+          plaqueRoot.add(grp);
+
+          if (g.kind === 'letter') {
+            letters.push({ group: grp, order: g.order, row: g.row, cx: g.cx, cy: g.cy });
+          } else if (g.kind === 'coin') {
+            coins.push({ group: grp, order: g.order, cx: g.cx, cy: g.cy });
+          } else if (g.kind === 'cloud') {
+            clouds.push({ group: grp, order: g.order, cx: g.cx, cy: g.cy });
+          } else if (g.kind === 'dashes') {
+            dashesTopGroup = grp;
+          } else if (g.kind === 'dashes_rage') {
+            dashesRageGroup = grp;
+          } else if (g.kind === 'character') {
+            const idx = parseInt(g.id.split('_')[1], 10) - 1; // 0..3
+            // Carefully staggered smooth parallax multipliers (max +-3mm, well inside 16mm skirt & 4mm tuck!)
+            const pMultipliers = [
+              { x: 2.3, y: 1.7 }, // char_1
+              { x: 1.5, y: 1.2 }, // char_2 (rear center)
+              { x: 2.5, y: 1.8 }, // char_3
+              { x: 2.9, y: 2.0 }, // char_4 (calm)
+            ][idx] || { x: 2.0, y: 1.5 };
+
+            characters.push({
+              id: g.id,
+              order: idx,
+              group: grp,
+              hitMeshes,
+              skinMats,
+              canRage: Boolean(g.canRage),
+              headAnchor: new THREE.Vector3(g.headAnchor[0], g.headAnchor[1], g.headAnchor[2]),
+              speech: g.speech,
+              topY: g.bb[4],
+              botY: -102.0,
+              localRevealPlane: charLocalClip,
+              worldRevealPlane: charWorldClip,
+              pMultX: pMultipliers.x,
+              pMultY: pMultipliers.y,
+            });
+          }
+        }
+
+        characters.sort((a, b) => a.order - b.order);
+        initTokenPool();
+
+        startEntranceAnimation();
+        loaderEl.classList.add('hidden');
+        requestAnimationFrame(tick);
+      } catch (err) {
+        console.error('Erro ao inicializar cena 3D:', err);
+        loaderTextEl.textContent = 'Erro ao montar o 3D: ' + err.message;
+      }
+    }
+
+    let prevNow = performance.now();
+
+    function tick(now) {
+      requestAnimationFrame(tick);
+      const dt = Math.min(0.05, (now - prevNow) / 1000);
+      prevNow = now;
+
+      const elapsed = (now - animStartTime) / 1000;
+      const tSec = now / 1000;
+
+      // Smooth rage decay (stays elevated briefly after shake, then cools smoothly)
+      const sinceShake = (now - ragePeakTime) / 1000;
+      if (rage > 0) {
+        const decay = sinceShake > 0.55 ? 0.19 : 0.05;
+        rage = Math.max(0, rage - decay * dt);
+      }
+
+      // Update rage meter HUD
+      rageMeterEl.classList.toggle('active', rage > 0.03);
+      rageFillEl.style.width = `${Math.round(rage * 100)}%`;
+
+      // Periodic comic anger marks while rage is high (ONLY over angry characters 1-3!)
+      if (rage > 0.35) {
+        markCooldown -= dt;
+        if (markCooldown <= 0) {
+          spawnAngerMark();
+          markCooldown = 0.24 - rage * 0.12;
+        }
+      }
+
+      // Smooth parallax + subtle organic breathing when idle
+      const idleX = Math.sin(tSec * 0.75) * 0.14;
+      const idleY = Math.cos(tSec * 0.62) * 0.11;
+      const targetX = gyroActive ? parallaxTarget.x : (parallaxTarget.x * 0.85 + idleX);
+      const targetY = gyroActive ? parallaxTarget.y : (parallaxTarget.y * 0.85 + idleY);
+      const smooth = 1 - Math.exp(-dt * 6.5);
+      parallaxCur.x += (targetX - parallaxCur.x) * smooth;
+      parallaxCur.y += (targetY - parallaxCur.y) * smooth;
+
+      // Stage 0: Plaque base smooth entrance + parallax tilt + subtle rage micro-shake
+      const frameP = easeOutCubic(clamp01(elapsed / 0.52));
+      const rageCamShake = rage * rage * 1.8;
+      const shakeOffX = Math.sin(tSec * 52) * rageCamShake;
+      const shakeOffY = Math.cos(tSec * 61) * rageCamShake * 0.7;
+
+      plaqueRoot.scale.setScalar(0.91 + 0.09 * frameP);
+      plaqueRoot.position.set(shakeOffX, shakeOffY, -14 * (1 - frameP));
+      plaqueRoot.rotation.y = parallaxCur.x * 0.15;
+      plaqueRoot.rotation.x = -parallaxCur.y * 0.11 + (1 - frameP) * 0.18;
+      plaqueRoot.updateMatrixWorld(true);
+
+      // Update plaque-aligned back clipping plane (hides anything recessed behind blue base Z=2.30)
+      worldBackPlane.copy(localBackPlane).applyMatrix4(plaqueRoot.matrixWorld);
+
+      // Stage 1: 14 Modular Letters appearing individually (QUEREMOS then TOKEN!)
+      for (const L of letters) {
+        const delay = L.row === 'QUEREMOS' ? 0.18 + L.order * 0.045 : 0.48 + (L.order - 8) * 0.052;
+        const p = clamp01((elapsed - delay) / 0.44);
+        const ep = easeOutBack(p, 1.35);
+        const pDepth = L.row === 'QUEREMOS' ? 2.1 : 2.7;
+        L.group.visible = p > 0.005;
+        L.group.position.set(
+          parallaxCur.x * pDepth,
+          parallaxCur.y * (pDepth * 0.75) + (1 - easeOutCubic(p)) * 10.5,
+          -4.2 * (1 - ep)
+        );
+      }
+
+      // Stage 2: 5 AI Coins popping in modularly + rich parallax
+      for (const C of coins) {
+        const delay = 0.72 + C.order * 0.075;
+        const p = clamp01((elapsed - delay) / 0.46);
+        const ep = easeOutBack(p, 1.55);
+        C.group.visible = p > 0.005;
+        const floatY = Math.sin(tSec * 2.1 + C.order * 1.4) * 0.75;
+        C.group.position.set(
+          parallaxCur.x * 3.6,
+          parallaxCur.y * 2.6 + (1 - easeOutCubic(p)) * 9.0 + floatY,
+          -3.6 * (1 - ep) + rage * 0.9 * Math.abs(Math.sin(tSec * 14 + C.order))
+        );
+      }
+
+      // Stage 2b: Anger Steam Clouds (between Chars 1-2 & 2-3) — pulse & puff intensely with rage!
+      for (const CL of clouds) {
+        const delay = 0.92 + CL.order * 0.09;
+        const p = clamp01((elapsed - delay) / 0.42);
+        const ep = easeOutBack(p, 1.4);
+        CL.group.visible = p > 0.005;
+        const ragePulse = 1 + rage * (0.28 + 0.18 * Math.sin(tSec * 24 + CL.order * 2.2));
+        const rageLift = rage * (2.6 + 1.8 * Math.abs(Math.sin(tSec * 18 + CL.order)));
+        const rageVibX = rage * Math.sin(tSec * 46 + CL.order * 3) * 1.3;
+        // Scale around cloud's own center (cx, cy)
+        CL.group.scale.set(ragePulse, ragePulse, 1 + rage * 0.55);
+        CL.group.position.set(
+          CL.cx * (1 - ragePulse) + parallaxCur.x * 3.2 + rageVibX,
+          CL.cy * (1 - ragePulse) + parallaxCur.y * 2.4 + (1 - easeOutCubic(p)) * 7.0 + rageLift,
+          -3.2 * (1 - ep) + rage * 1.1
+        );
+      }
+
+      if (dashesTopGroup) {
+        const p = clamp01((elapsed - 0.88) / 0.42);
+        dashesTopGroup.visible = p > 0.005;
+        dashesTopGroup.position.set(
+          parallaxCur.x * 3.0,
+          parallaxCur.y * 2.2,
+          -3.0 * (1 - easeOutBack(p, 1.3))
+        );
+      }
+
+      if (dashesRageGroup) {
+        const p = clamp01((elapsed - 0.96) / 0.42);
+        dashesRageGroup.visible = p > 0.005;
+        const vib = rage * Math.sin(tSec * 42) * 1.1;
+        dashesRageGroup.position.set(
+          parallaxCur.x * 3.1 + vib,
+          parallaxCur.y * 2.2 + rage * 1.5,
+          -3.0 * (1 - easeOutBack(p, 1.3)) + rage * 0.8
+        );
+      }
+
+      // Stage 3: 4 Modular Characters — top-to-bottom reveal + smooth downward glide (ZERO dry cuts!)
+      for (const ch of characters) {
+        const delay = 1.02 + ch.order * 0.16;
+        const p = clamp01((elapsed - delay) / 0.64);
+        const epPos = easeOutQuint(p);
+        const epZ = easeOutCubic(p);
+
+        ch.group.visible = p > 0.005;
+
+        // Top-to-bottom curtain plane sweeps smoothly from crown (topY) down to below bottom rim (botY - 30)
+        // Normal = (0, +1, 0), plane equation y + c >= 0 -> keeps pixels with y >= -c!
+        const sweepY = THREE.MathUtils.lerp(ch.topY + 4.0, ch.botY - 30.0, epPos);
+        ch.localRevealPlane.constant = -sweepY;
+        ch.worldRevealPlane.copy(ch.localRevealPlane).applyMatrix4(plaqueRoot.matrixWorld);
+
+        // Downward settle from +10.5 mm -> 0 mm (strictly inside +16 mm extended skirt clipped by stencil = ZERO dry cut!)
+        const dropY = (1 - epPos) * 10.5;
+        const depthZ = (1 - epZ) * -3.6;
+
+        // Hover / active subtle elevation
+        const focusBoost = (activeChar === ch ? 1.1 : (hoveredChar === ch ? 0.55 : 0.0));
+
+        // Rage animation STRICTLY for ch.canRage === true (Chars 1, 2, 3 ONLY — NEVER Char 4!)
+        let rageX = 0;
+        let rageY = 0;
+        let rageZ = 0;
+        if (ch.canRage && rage > 0.005) {
+          const mult = ch.id === 'char_2' ? 1.28 : 1.0; // Char 2 screaming is extra intense!
+          const freq = 38 + ch.order * 7;
+          rageX = Math.sin(tSec * freq + ch.order * 1.7) * rage * 1.35 * mult;
+          // Bound vertical tremor strictly so bottom skirt stays sealed under blue rim!
+          rageY = Math.abs(Math.sin(tSec * (freq * 0.72) + ch.order)) * rage * 1.65 * mult;
+          rageZ = rage * (0.85 + 0.55 * Math.sin(tSec * 22 + ch.order)) * mult;
+
+          // Subtle reddish face flush (levemente avermelhada) ONLY on skin_rage materials
+          const flushAmt = rage * (ch.id === 'char_2' ? 0.44 : 0.36);
+          for (const sm of ch.skinMats) {
+            if (sm.role === 'skin_rage') {
+              sm.mat.color.copy(sm.baseColor).lerp(RAGE_FLUSH_COLOR, flushAmt);
+              sm.mat.emissive.copy(RAGE_EMISSIVE);
+              sm.mat.emissiveIntensity = rage * 0.24;
+            }
+          }
+        } else if (ch.canRage) {
+          // Reset cleanly when rage == 0
+          for (const sm of ch.skinMats) {
+            sm.mat.color.copy(sm.baseColor);
+            sm.mat.emissiveIntensity = 0;
+          }
+        }
+        // Note: Char 4 (canRage === false, role === 'skin_calm') NEVER touches rage color or tremor!
+
+        ch.group.position.set(
+          parallaxCur.x * ch.pMultX + rageX,
+          parallaxCur.y * ch.pMultY + dropY + rageY,
+          depthZ + focusBoost + rageZ
+        );
+      }
+
+      // Physics step for flying 3D golden AI tokens (true upward launch + real downward gravity!)
+      const GRAVITY = -720.0; // mm / s^2
+      for (const t of tokenPool) {
+        if (!t.active) continue;
+        t.life += dt;
+        t.vy += GRAVITY * dt;
+        t.vz -= 65.0 * dt;
+        t.x += t.vx * dt;
+        t.y += t.vy * dt;
+        t.z += t.vz * dt;
+        t.rx += t.vrx * dt;
+        t.ry += t.vry * dt;
+        t.rz += t.vrz * dt;
+        t.mesh.position.set(t.x, t.y, t.z);
+        t.mesh.rotation.set(t.rx, t.ry, t.rz);
+        if (t.y < -230 || t.life > 3.8) {
+          t.active = false;
+          t.mesh.visible = false;
+        }
+      }
+
+      // Animate floating comic anger marks (💢 / 💨) ONLY above angry chars 1-3
+      for (let i = angerMarks.length - 1; i >= 0; i--) {
+        const m = angerMarks[i];
+        m.age += dt;
+        if (m.age >= m.maxAge) {
+          m.el.remove();
+          angerMarks.splice(i, 1);
+          continue;
+        }
+        m.localPos.x += m.vx * dt;
+        m.localPos.y += m.vy * dt;
+        const scr = projectLocalToScreen(m.localPos);
+        const frac = m.age / m.maxAge;
+        const sc = 0.65 + Math.sin(frac * Math.PI) * 0.65;
+        const alpha = 1 - Math.pow(frac, 2);
+        m.el.style.transform = `translate(${(scr.x - 14).toFixed(1)}px, ${(scr.y - 14).toFixed(1)}px) scale(${sc.toFixed(2)})`;
+        m.el.style.opacity = alpha.toFixed(2);
+      }
+
+      if (activeChar) updateSpeechBubblePosition();
+
+      renderer.render(scene, camera);
+    }
+
+    boot();
+  </script>
+</body>
+</html>
