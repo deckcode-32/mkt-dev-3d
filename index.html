@@ -3,9 +3,167 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>mkt-dev-3d</title>
+  <title>Queremos Token! — Visualizador 3D e Simulador de Camadas (.3mf)</title>
+  <meta
+    name="description"
+    content="Inspecione o modelo 3D corrigido da placa Queremos Token! em modo multicolorido (11 partes AMS), relevo cinza do fatiador e simulador de camadas de 0,20 mm."
+  />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='2' width='26' height='28' rx='5' fill='%23156EC4' stroke='%23F5C518' stroke-width='2.5'/%3E%3Ctext x='16' y='20' font-family='sans-serif' font-weight='800' font-size='11' fill='%23F5F3EF' text-anchor='middle'%3E3D%3C/text%3E%3C/svg%3E"
+  />
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js"
+      }
+    }
+  </script>
 </head>
 <body>
-  <h1>mkt-dev-3d</h1>
+  <div class="app-shell">
+    <!-- Main 3D Studio Viewport -->
+    <main class="viewport-stage" aria-label="Visualizador 3D interativo">
+      <div id="canvas-container"></div>
+
+      <!-- Top HUD -->
+      <header class="viewport-hud-top">
+        <div class="model-badge">
+          <h1>Queremos Token! — Placa 3D Corrigida</h1>
+          <div class="model-specs">
+            <span>160 × 210 × 6,4 mm</span>
+            <span>11 partes</span>
+            <span>95.094 tris</span>
+            <span class="spec-ok">Manifold OK</span>
+          </div>
+        </div>
+        <div class="hud-actions">
+          <button id="btn-mobile-panel" class="mobile-toggle-btn" type="button">Controles</button>
+        </div>
+      </header>
+
+      <!-- Loading Overlay -->
+      <div id="viewport-overlay" class="viewport-overlay" role="status" aria-live="polite">
+        <div class="spinner"></div>
+        <div id="overlay-text" class="overlay-text">Inicializando WebGL...</div>
+      </div>
+
+      <!-- Bottom Camera Bar -->
+      <nav class="viewport-hud-bottom" aria-label="Atalhos de câmera">
+        <div class="camera-bar">
+          <button id="cam-iso" class="cam-btn active" type="button" data-cam="iso">3/4 Estúdio</button>
+          <button id="cam-front" class="cam-btn" type="button" data-cam="front">Frente</button>
+          <button id="cam-faces" class="cam-btn" type="button" data-cam="faces">Zoom Rostos</button>
+          <div class="cam-divider"></div>
+          <button id="cam-side" class="cam-btn" type="button" data-cam="side">Perfil Plano</button>
+        </div>
+        <div class="controls-hint">Arraste para girar · Scroll para zoom · Botão direito para mover</div>
+      </nav>
+    </main>
+
+    <!-- Right CAD / Slicer Inspector -->
+    <aside id="inspector-sidebar" class="inspector-sidebar" aria-label="Inspetor de fatiamento e peças">
+      <div class="sidebar-scroll">
+        <!-- View Mode -->
+        <section class="panel-section">
+          <div class="section-header">
+            <h2 class="section-title">Visualização</h2>
+          </div>
+          <div class="segmented" role="group" aria-label="Modo de renderização">
+            <button id="btn-mode-color" class="seg-btn active" type="button">Multicolorido</button>
+            <button id="btn-mode-grey" class="seg-btn" type="button">Relevo Cinza</button>
+          </div>
+          <label class="toggle-row" for="chk-wireframe">
+            <span>Exibir malha (Wireframe)</span>
+            <input id="chk-wireframe" type="checkbox" />
+          </label>
+          <label class="toggle-row" for="chk-bed">
+            <span>Mesa de impressão 256 × 256 mm</span>
+            <input id="chk-bed" type="checkbox" checked />
+          </label>
+        </section>
+
+        <!-- Layer Slicer Simulator -->
+        <section class="panel-section">
+          <div class="section-header">
+            <h2 class="section-title">Simulador de Camadas</h2>
+            <span id="layer-readout" class="section-meta">Z = 6,40 mm · 32/32</span>
+          </div>
+          <div class="slider-controls">
+            <button id="btn-play-layers" class="play-btn" type="button">Animar</button>
+            <input
+              id="layer-slider"
+              type="range"
+              min="0.2"
+              max="6.4"
+              step="0.2"
+              value="6.4"
+              aria-label="Altura da camada em milímetros"
+            />
+          </div>
+          <div id="layer-desc" class="layer-desc">Topo chanfrado da moldura azul (camada final 32/32)</div>
+          <div class="chip-row" aria-label="Atalhos de altura de camada">
+            <button class="chip-btn" type="button" data-z="2.4">Base 2,4</button>
+            <button class="chip-btn" type="button" data-z="3.6">Sulcos 3,6</button>
+            <button class="chip-btn" type="button" data-z="4.6">Rostos 4,6</button>
+            <button class="chip-btn" type="button" data-z="5.0">Pupilas 5,0</button>
+            <button class="chip-btn" type="button" data-z="5.6">Óculos 5,6</button>
+            <button class="chip-btn" type="button" data-z="6.4">Topo 6,4</button>
+          </div>
+        </section>
+
+        <!-- Multi-part Filament List -->
+        <section class="panel-section">
+          <div class="section-header">
+            <h2 class="section-title">Partes / Filamentos (11)</h2>
+            <button id="btn-show-all" class="text-link-btn" type="button">Mostrar todas</button>
+          </div>
+          <div id="parts-list" class="parts-list"></div>
+        </section>
+
+        <!-- Recommended Bambu Studio Settings -->
+        <section class="panel-section">
+          <div class="section-header">
+            <h2 class="section-title">Fatiamento Bambu Studio</h2>
+          </div>
+          <div class="guide-grid">
+            <div class="guide-cell">
+              <span class="guide-label">Bico / Camada</span>
+              <span class="guide-val">0,4 mm / 0,20 mm</span>
+            </div>
+            <div class="guide-cell">
+              <span class="guide-label">Gerador de Paredes</span>
+              <span class="guide-val">Arachne</span>
+            </div>
+            <div class="guide-cell">
+              <span class="guide-label">Suportes</span>
+              <span class="guide-val">Desativados</span>
+            </div>
+            <div class="guide-cell">
+              <span class="guide-label">Camadas Topo</span>
+              <span class="guide-val">4 – 5 camadas</span>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Download CTA -->
+      <footer class="sidebar-footer">
+        <a
+          id="btn-download-3mf"
+          class="primary-download-btn"
+          href="./queremos_token_3d_corrigido.3mf"
+          download="queremos_token_3d_corrigido.3mf"
+        >
+          Baixar .3mf Corrigido (1,11 MB)
+        </a>
+        <p class="footer-note">Objeto único multi-volume · Base 100% plana em Z = 0,0 mm</p>
+      </footer>
+    </aside>
+  </div>
+
+  <script type="module" src="./viewer.js"></script>
 </body>
 </html>

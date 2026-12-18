@@ -1,0 +1,9 @@
+# Original broken Tripo AI mesh (63 MB, exceeds GitHub web 25 MB limit)
+ImageToStl.com_queremos.token.3d.model.3mf
+
+# Python & debug artifacts
+__pycache__/
+*.pyc
+.venv/
+debug_out/
+*.gcode
