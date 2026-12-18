@@ -437,20 +437,6 @@
     <div id="loader-text" class="loader-label">Montando placa 3D modular...</div>
   </div>
 
-  <!-- Top Minimal HUD -->
-  <header class="hud-top">
-    <div class="brand-chip">
-      <h1>QUEREMOS TOKEN!</h1>
-    </div>
-    <div class="top-right">
-      <div id="rage-meter" class="rage-meter" aria-label="Nível de raiva">
-        <span class="rage-label">Raiva</span>
-        <div class="rage-track"><div id="rage-fill" class="rage-fill"></div></div>
-      </div>
-      <button id="btn-replay" class="icon-btn" type="button" title="Rever animação de entrada">↺ Replay</button>
-    </div>
-  </header>
-
   <!-- Cartoon Speech Bubble & Comic Effects Layer -->
   <div id="bubble-layer">
     <div id="speech-bubble" class="comic-bubble" role="dialog" aria-live="polite">
@@ -463,13 +449,9 @@
     </div>
   </div>
 
-  <!-- Bottom Interactive Controls -->
+  <!-- Minimal Centered Bottom Prompt -->
   <footer class="hud-bottom">
-    <div class="dock">
-      <button id="btn-shake" class="btn-shake" type="button">Sacudir! 🪙</button>
-      <button id="btn-motion" class="btn-motion" type="button">Ativar Movimento 📱</button>
-    </div>
-    <div id="hint-pill" class="hint-pill">Toque em cada personagem · Incline ou sacuda o celular</div>
+    <div id="bottom-prompt" class="hint-pill">Sacudir para acabar tokens</div>
   </footer>
 
   <!-- Embedded Modular 3D Geometry Payload (Self-Contained Single File) -->
@@ -541,12 +523,7 @@
     // -----------------------------------------------------------------------
     const stageEl = document.getElementById('stage');
     const loaderEl = document.getElementById('loader');
-    const rageMeterEl = document.getElementById('rage-meter');
-    const rageFillEl = document.getElementById('rage-fill');
-    const btnShake = document.getElementById('btn-shake');
-    const btnMotion = document.getElementById('btn-motion');
-    const btnReplay = document.getElementById('btn-replay');
-    const hintPill = document.getElementById('hint-pill');
+    const bottomPromptEl = document.getElementById('bottom-prompt');
     const bubbleLayer = document.getElementById('bubble-layer');
     const bubbleEl = document.getElementById('speech-bubble');
     const bubbleTagEl = document.getElementById('bubble-tag');
@@ -586,16 +563,16 @@
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
 
-      // Compute ideal distance so 160x210 mm plaque sits cleanly ABOVE bottom buttons on mobile & desktop!
+      // Center 160x210 mm plaque cleanly with room for bottom prompt
       const vFovRad = THREE.MathUtils.degToRad(camera.fov);
       const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * camera.aspect);
-      const padH = w < 640 ? 298 : 288;
-      const padW = w < 640 ? 186 : 220;
+      const padH = w < 640 ? 268 : 262;
+      const padW = w < 640 ? 182 : 210;
       const distV = (padH / 2) / Math.tan(vFovRad / 2);
       const distH = (padW / 2) / Math.tan(hFovRad / 2);
       const dist = Math.max(distV, distH);
 
-      const yCenter = w < 640 ? -10 : -11;
+      const yCenter = w < 640 ? -4 : -3;
       camera.position.set(0, yCenter, dist);
       camera.lookAt(0, yCenter, 0);
     }
@@ -805,11 +782,6 @@
       // Spawn cartoon anger marks ONLY over angry characters 1-3!
       spawnAngerMark();
       if (rage > 0.45) spawnAngerMark();
-
-      // Button tactile feedback
-      btnShake.classList.add('pulsing');
-      setTimeout(() => btnShake.classList.remove('pulsing'), 140);
-      if (hintPill) hintPill.style.opacity = '0.45';
     }
 
     // Expose deterministic test hook for QA verification
@@ -867,7 +839,6 @@
       void bubbleEl.offsetWidth;
       bubbleEl.classList.add('visible');
       updateSpeechBubblePosition();
-      if (hintPill) hintPill.style.opacity = '0.45';
     }
 
     function hideSpeechBubble() {
@@ -1030,14 +1001,13 @@
       lastAcc = { x: acc.x, y: acc.y, z: acc.z };
     }
 
+    let sensorsEnabled = false;
     async function enableMotionSensors() {
+      if (sensorsEnabled) return;
       try {
         if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
           const res = await DeviceMotionEvent.requestPermission();
-          if (res !== 'granted') {
-            btnMotion.textContent = 'Permissão negada';
-            return;
-          }
+          if (res !== 'granted') return;
         }
         if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
           await DeviceOrientationEvent.requestPermission().catch(() => {});
@@ -1045,23 +1015,30 @@
         gyroZero = null;
         window.addEventListener('deviceorientation', onDeviceOrientation, true);
         window.addEventListener('devicemotion', onDeviceMotion, true);
-        btnMotion.classList.add('enabled');
-        btnMotion.textContent = 'Sensores Ativos ✓';
+        sensorsEnabled = true;
       } catch (err) {
         console.warn('Sensor activation warning:', err);
-        btnMotion.textContent = 'Use o botão Sacudir';
       }
     }
 
-    // On Android / non-iOS browsers that allow sensors directly without permission dialog, attach passively
+    // Shake mode ALREADY active automatically on Android / browsers without permission gate
     if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission !== 'function') {
       window.addEventListener('deviceorientation', onDeviceOrientation, true);
       window.addEventListener('devicemotion', onDeviceMotion, true);
+      sensorsEnabled = true;
+    } else {
+      // On iOS Safari, silently activate on the user's very first touch anywhere
+      window.addEventListener('pointerdown', enableMotionSensors, { once: true, passive: true });
     }
 
-    btnMotion.addEventListener('click', enableMotionSensors);
-    btnShake.addEventListener('click', () => triggerShakeImpulse(0.55));
-    btnReplay.addEventListener('click', () => startEntranceAnimation());
+    if (bottomPromptEl) {
+      bottomPromptEl.style.pointerEvents = 'auto';
+      bottomPromptEl.style.cursor = 'pointer';
+      bottomPromptEl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        triggerShakeImpulse(0.55);
+      });
+    }
 
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Space') {
@@ -1251,10 +1228,6 @@
         const decay = sinceShake > 0.55 ? 0.19 : 0.05;
         rage = Math.max(0, rage - decay * dt);
       }
-
-      // Update rage meter HUD
-      rageMeterEl.classList.toggle('active', rage > 0.03);
-      rageFillEl.style.width = `${Math.round(rage * 100)}%`;
 
       // Periodic comic anger marks while rage is high (ONLY over angry characters 1-3!)
       if (rage > 0.35) {
