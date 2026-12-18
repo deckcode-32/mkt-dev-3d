@@ -1,5 +1,7 @@
-# Original broken Tripo AI mesh (63 MB, exceeds GitHub web 25 MB limit)
+# Original giant Tripo AI 3MF meshes (exceed GitHub 25 MB limit)
 ImageToStl.com_queremos.token.3d.model.3mf
+assets/peeker_raw.3mf
+scripts/qem_simplify
 
 # Python & debug artifacts
 __pycache__/
@@ -7,3 +9,4 @@ __pycache__/
 .venv/
 debug_out/
 *.gcode
+

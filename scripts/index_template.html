@@ -473,7 +473,7 @@
   </div>
 
   <!-- Bottom Action Dock: 3D Orange Sacudir Button + Mobile-Only Shaking Phone/Hand Icon -->
-  <footer class="hud-bottom">
+  <footer id="hud-bottom" class="hud-bottom">
     <div class="dock">
       <button id="btn-shake" class="btn-shake" type="button">Sacudir</button>
       <span id="mobile-shake-hint" class="mobile-shake-hint" aria-hidden="true" title="Sacuda o celular">
@@ -569,6 +569,7 @@
     // -----------------------------------------------------------------------
     const stageEl = document.getElementById('stage');
     const loaderEl = document.getElementById('loader');
+    const hudBottomEl = document.getElementById('hud-bottom');
     const btnShake = document.getElementById('btn-shake');
     const bottomPromptEl = document.getElementById('bottom-prompt');
     const bubbleLayer = document.getElementById('bubble-layer');
@@ -603,6 +604,10 @@
     // Camera looks directly at the upright 3D plaque (X right, Y up, Z forward toward viewer!)
     const camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 1, 2000);
 
+    // Responsive frustum metrics for the smaller bottom-edge peeking 3D character
+    let peekerScale = 0.36;
+    let peekerBaseY = -200;
+
     function fitCamera() {
       const w = window.innerWidth;
       const h = window.innerHeight;
@@ -610,18 +615,45 @@
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
 
-      // Center 160x210 mm plaque cleanly above bottom orange button & prompt
+      // Frame hero 160x210 mm plaque in upper-center so it keeps primary focus,
+      // leaving clean breathing room below for the Sacudir button and smaller edge-gripping 3D character
       const vFovRad = THREE.MathUtils.degToRad(camera.fov);
       const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * camera.aspect);
-      const padH = w < 640 ? 290 : 284;
-      const padW = w < 640 ? 186 : 216;
+      const isNarrow = w < 640;
+      const padH = isNarrow ? 348 : 342;
+      const padW = isNarrow ? 196 : 226;
       const distV = (padH / 2) / Math.tan(vFovRad / 2);
       const distH = (padW / 2) / Math.tan(hFovRad / 2);
       const dist = Math.max(distV, distH);
 
-      const yCenter = w < 640 ? -10 : -11;
+      const yCenter = isNarrow ? -41 : -38;
       camera.position.set(0, yCenter, dist);
       camera.lookAt(0, yCenter, 0);
+
+      // Exact screen-bottom projection at Z=0 AND at front of peeker's fingers (Z = +28 * peekerScale)
+      // Accounting for perspective foreshortening keeps all 10 curled fingers clearly visible gripping bottom:0!
+      const tanHalfV = Math.tan(vFovRad / 2);
+      const worldHeightAtZero = 2 * dist * tanHalfV;
+      const pxPerMm = h / worldHeightAtZero;
+      const worldBottomY = yCenter - worldHeightAtZero * 0.5;
+
+      // Smaller secondary scale (~14.5% viewport height, clamped 84..122 px) so hero plaque always dominates
+      const peekerHeightPx = Math.max(84, Math.min(122, h * (isNarrow ? 0.145 : 0.152)));
+      peekerScale = (peekerHeightPx / pxPerMm) / 133.0;
+      const zFrontHands = 28.0 * peekerScale;
+      const worldBottomAtHands = yCenter - (dist - zFrontHands) * tanHalfV;
+      // Align local Y = 1.5mm (right where curled fingers wrap over the bar) to the literal bottom viewport pixel!
+      peekerBaseY = worldBottomAtHands - 1.5 * peekerScale;
+
+      // Center .hud-bottom (orange Sacudir button + mobile icon + prompt) cleanly between plaque bottom & peeker head
+      if (hudBottomEl) {
+        const plaqueBotPx = (-105.0 - worldBottomY) * pxPerMm;
+        const hudH = hudBottomEl.offsetHeight || 78;
+        const visualPeekerTopPx = peekerHeightPx + 6;
+        const availableGap = Math.max(0, plaqueBotPx - visualPeekerTopPx - hudH);
+        const hudBottomPx = Math.max(visualPeekerTopPx + 10, visualPeekerTopPx + availableGap * 0.48);
+        hudBottomEl.style.bottom = `${Math.round(hudBottomPx)}px`;
+      }
     }
     fitCamera();
 
@@ -649,6 +681,13 @@
     // Master plaque pivot (tilts smoothly with parallax + micro camera-shake)
     const plaqueRoot = new THREE.Group();
     scene.add(plaqueRoot);
+
+    // Secondary smaller 3D character gripping the bottom viewport edge (outside plaque stencil!)
+    const peekerRoot = new THREE.Group();
+    peekerRoot.visible = false;
+    scene.add(peekerRoot);
+    let peekerQmarksMesh = null;
+    let peekerSweatMesh = null;
 
     // Flying 3D physics AI tokens group (in world space, OUTSIDE stencil clipping!)
     const tokenWorldGroup = new THREE.Group();
@@ -687,10 +726,36 @@
       const idx = part.iBytes === 4
         ? new Uint32Array(buffer, part.iOff, part.nTris * 3)
         : new Uint16Array(buffer, part.iOff, part.nTris * 3);
+      const inv = 1.0 / qScale;
+
+      if (part.smooth) {
+        // Indexed smooth-shaded geometry for organic sculpted 3D characters
+        const pos = new Float32Array(part.nVerts * 3);
+        for (let i = 0; i < part.nVerts * 3; i++) {
+          pos[i] = i16[i] * inv;
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        if (part.aoOff !== undefined && part.aoOff >= 0) {
+          const aoU8 = new Uint8Array(buffer, part.aoOff, part.nVerts);
+          const col = new Float32Array(part.nVerts * 3);
+          for (let i = 0; i < part.nVerts; i++) {
+            // Gamma-boost cavity contrast so sculpted eyes, brows, beard & fingers read crisply in clay lighting
+            const v = Math.pow(aoU8[i] / 255.0, 2.2);
+            col[i * 3]     = v;
+            col[i * 3 + 1] = v * 0.985;
+            col[i * 3 + 2] = v * 0.97;
+          }
+          geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        }
+        const idxCopy = part.iBytes === 4 ? new Uint32Array(idx) : new Uint16Array(idx);
+        geo.setIndex(new THREE.BufferAttribute(idxCopy, 1));
+        geo.computeVertexNormals();
+        return geo;
+      }
 
       // Expand to non-indexed flat-shaded triangles for crisp CAD edges & sparkling facets
       const pos = new Float32Array(part.nTris * 9);
-      const inv = 1.0 / qScale;
       for (let t = 0; t < part.nTris * 3; t++) {
         const vi = idx[t] * 3;
         const po = t * 3;
@@ -794,6 +859,11 @@
     let ragePeakTime = 0;
     let markCooldown = 0;
 
+    // Bottom peeking 3D character ducking ("leve escondidinha") state
+    let peekerHideTarget = 0;
+    let peekerHideCur = 0;
+    let peekerHidePeakTime = 0;
+
     // Parallax targets & smoothed current values [-1, 1]
     const parallaxTarget = { x: 0, y: 0 };
     const parallaxCur = { x: 0, y: 0 };
@@ -819,8 +889,13 @@
 
     function triggerShakeImpulse(strength = 0.42) {
       const s = Math.max(0.2, Math.min(1.0, strength));
+      const now = performance.now();
       rage = Math.min(1.0, rage + s * 0.58);
-      ragePeakTime = performance.now();
+      ragePeakTime = now;
+
+      // Make the bottom peeking 3D character shyly duck down ("leve escondidinha")!
+      peekerHideTarget = Math.min(1.0, Math.max(peekerHideTarget, 0.65) + s * 0.35);
+      peekerHidePeakTime = now;
 
       // Launch real 3D golden AI tokens upward with gravity!
       const tokenCount = Math.round(4 + s * 5);
@@ -1181,6 +1256,29 @@
             continue;
           }
 
+          if (g.kind === 'peeker') {
+            for (const p of g.parts) {
+              const geo = buildGeometryFromPart(p, buffer, qScale);
+              const isBody = p.role === 'peeker_body';
+              const isQmarks = p.role === 'peeker_qmarks';
+              const hasAO = Boolean(p.aoOff !== undefined && p.aoOff >= 0);
+              const mat = new THREE.MeshStandardMaterial({
+                color: srgbColor(p.color),
+                vertexColors: hasAO,
+                roughness: isBody ? 0.78 : (isQmarks ? 0.36 : 0.28),
+                metalness: isBody ? 0.04 : (isQmarks ? 0.22 : 0.08),
+              });
+              const mesh = new THREE.Mesh(geo, mat);
+              mesh.castShadow = false;
+              mesh.receiveShadow = true;
+              mesh.renderOrder = 6;
+              peekerRoot.add(mesh);
+              if (isQmarks) peekerQmarksMesh = mesh;
+              else if (p.role === 'peeker_sweat') peekerSweatMesh = mesh;
+            }
+            continue;
+          }
+
           if (g.kind === 'prefab') {
             const grp = new THREE.Group();
             for (const p of g.parts) {
@@ -1276,6 +1374,7 @@
 
         characters.sort((a, b) => a.order - b.order);
         initTokenPool();
+        fitCamera();
 
         startEntranceAnimation();
         loaderEl.classList.add('hidden');
@@ -1481,9 +1580,51 @@
         t.rz += t.vrz * dt;
         t.mesh.position.set(t.x, t.y, t.z);
         t.mesh.rotation.set(t.rx, t.ry, t.rz);
-        if (t.y < -230 || t.life > 3.8) {
+        if (t.y < -320 || t.life > 3.8) {
           t.active = false;
           t.mesh.visible = false;
+        }
+      }
+
+      // Stage 4: Secondary Peeking 3D Character gripping bottom viewport edge + "leve escondidinha" on shake/button
+      if (peekerRoot.children.length > 0) {
+        const sinceHide = (now - peekerHidePeakTime) / 1000;
+        if (peekerHideTarget > 0) {
+          const hDecay = sinceHide > 0.72 ? 0.85 : 0.0;
+          peekerHideTarget = Math.max(0, peekerHideTarget - hDecay * dt);
+        }
+        const hideRate = peekerHideTarget > peekerHideCur ? 11.5 : 3.2;
+        peekerHideCur += (peekerHideTarget - peekerHideCur) * (1 - Math.exp(-dt * hideRate));
+
+        const enterP = clamp01((elapsed - 1.25) / 0.68);
+        const ep = easeOutBack(enterP, 1.1);
+        peekerRoot.visible = enterP > 0.005;
+
+        const enterOffY = -(1 - ep) * 125.0 * peekerScale;
+        const idleBreathY = Math.sin(tSec * 2.2) * 1.1 * peekerScale;
+        // "Leve escondidinha": dips ~39% of his height smoothly behind bottom border so nervous eyes peek over!
+        const duckY = -peekerHideCur * 50.0 * peekerScale;
+        const nervousX = Math.sin(tSec * 36) * peekerHideCur * 1.1 * peekerScale;
+
+        peekerRoot.scale.setScalar(peekerScale);
+        peekerRoot.position.set(
+          nervousX + parallaxCur.x * 1.2 * peekerScale,
+          peekerBaseY + enterOffY + idleBreathY + duckY,
+          0
+        );
+        peekerRoot.rotation.set(
+          peekerHideCur * 0.14 - parallaxCur.y * 0.05,
+          parallaxCur.x * 0.11,
+          Math.sin(tSec * 1.1) * 0.022 + Math.sin(tSec * 19) * peekerHideCur * 0.045
+        );
+
+        if (peekerQmarksMesh) {
+          const qBob = Math.sin(tSec * 3.1) * 1.6 - peekerHideCur * 4.5;
+          peekerQmarksMesh.position.set(0, qBob, 0);
+        }
+        if (peekerSweatMesh) {
+          const sBob = Math.cos(tSec * 4.2) * 1.4 - peekerHideCur * 3.0;
+          peekerSweatMesh.position.set(Math.sin(tSec * 6.0) * peekerHideCur * 1.2, sBob, 0);
         }
       }
 

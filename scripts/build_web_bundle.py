@@ -630,6 +630,65 @@ def build_modular_geometry(ref_path: Path, debug_dir: Path | None = None) -> Tup
             skin_tag=skin_tag,
         )
 
+    # ------------------------------------------------------------------
+    # G. Peeking 3D Character (optimized from tag v1.0, Y=0 at finger grip edge)
+    # ------------------------------------------------------------------
+    peeker_npz = ref_path.parent / "peeker_optimized.npz"
+    if peeker_npz.exists():
+        pk = np.load(peeker_npz)
+        peeker_specs = [
+            ("body",   "peeker_body",   "#C6BCB0"),
+            ("qmarks", "peeker_qmarks", "#F5C518"),
+            ("sweat",  "peeker_sweat",  "#38BDF8"),
+        ]
+        pk_parts = []
+        pk_bbs = []
+        for key, role, hex_col in peeker_specs:
+            verts = pk[f"{key}_verts"].astype(np.float64)
+            tris = pk[f"{key}_tris"].astype(np.uint32)
+            qverts = np.clip(np.round(verts * QUANT_SCALE), -32767, 32767).astype(np.int16)
+            v_off, n_verts, i_off, n_tris, idx_bytes = add_mesh_chunk(qverts, tris)
+            ao_off = -1
+            if key == "body" and "body_ao" in pk:
+                ao_bytes = pk["body_ao"].astype(np.uint8).tobytes()
+                pad_len = (-len(ao_bytes)) % 4
+                ao_off = byte_cursor
+                bin_chunks.append(ao_bytes + b"\x00" * pad_len)
+                byte_cursor += len(ao_bytes) + pad_len
+            mn = verts.min(axis=0)
+            mx = verts.max(axis=0)
+            pk_bbs.append((float(mn[0]), float(mn[1]), float(mn[2]), float(mx[0]), float(mx[1]), float(mx[2])))
+            pk_parts.append({
+                "pid": 90,
+                "color": hex_col,
+                "role": role,
+                "smooth": True,
+                "aoOff": ao_off,
+                "vOff": v_off,
+                "nVerts": n_verts,
+                "iOff": i_off,
+                "nTris": n_tris,
+                "iBytes": idx_bytes,
+            })
+        bb_pk = [
+            round(min(b[0] for b in pk_bbs), 2),
+            round(min(b[1] for b in pk_bbs), 2),
+            round(min(b[2] for b in pk_bbs), 2),
+            round(max(b[3] for b in pk_bbs), 2),
+            round(max(b[4] for b in pk_bbs), 2),
+            round(max(b[5] for b in pk_bbs), 2),
+        ]
+        groups_data.append({
+            "id": "peeker",
+            "kind": "peeker",
+            "cx": 0.0,
+            "cy": round(0.5 * (bb_pk[1] + bb_pk[4]), 2),
+            "bb": bb_pk,
+            "parts": pk_parts,
+        })
+        pk_tris = sum(p["nTris"] for p in pk_parts)
+        print(f"  peeker: {len(pk_parts)} smooth meshes, {pk_tris:,} tris, bb={bb_pk}")
+
     raw_bin = b"".join(bin_chunks)
     gz_bin = gzip.compress(raw_bin, compresslevel=9)
     manifest = {
