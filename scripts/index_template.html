@@ -15,13 +15,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
 
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
-      }
-    }
-  </script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/three@0.147.0/build/three.min.js';document.head.appendChild(s);"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/pako@2.1.0/dist/pako.min.js';document.head.appendChild(s);"></script>
 
   <style>
     :root {
@@ -477,11 +472,33 @@
   <script id="plaque-manifest" type="application/json">__MANIFEST_JSON__</script>
   <script id="plaque-geometry-b64" type="text/plain">__GEOMETRY_GZIP_B64__</script>
 
-  <script type="module">
-    import * as THREE from 'three';
+  <script>
+    (function () {
+    const loaderTextEl = document.getElementById('loader-text');
+    window.addEventListener('error', (ev) => {
+      if (loaderTextEl && !document.getElementById('loader').classList.contains('hidden')) {
+        loaderTextEl.textContent = 'Erro ao carregar 3D: ' + (ev.message || 'verifique sua conexão.');
+      }
+    });
+
+    function waitForThree(timeoutMs = 12000) {
+      return new Promise((resolve, reject) => {
+        if (window.THREE) return resolve(window.THREE);
+        const start = performance.now();
+        const timer = setInterval(() => {
+          if (window.THREE) {
+            clearInterval(timer);
+            resolve(window.THREE);
+          } else if (performance.now() - start > timeoutMs) {
+            clearInterval(timer);
+            reject(new Error('Não foi possível baixar o Three.js da CDN. Verifique sua internet e recarregue.'));
+          }
+        }, 40);
+      });
+    }
 
     // -----------------------------------------------------------------------
-    // 1. Decode embedded gzipped modular 3D geometry natively in browser
+    // 1. Decode embedded gzipped modular 3D geometry natively in browser (or pako fallback)
     // -----------------------------------------------------------------------
     async function decodeGeometryPayload() {
       const manifest = JSON.parse(document.getElementById('plaque-manifest').textContent);
@@ -491,20 +508,35 @@
       for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
 
       if (typeof DecompressionStream !== 'undefined') {
-        const ds = new DecompressionStream('gzip');
-        const stream = new Blob([bytes]).stream().pipeThrough(ds);
-        const ab = await new Response(stream).arrayBuffer();
-        return { manifest, buffer: ab };
+        try {
+          const ds = new DecompressionStream('gzip');
+          const stream = new Blob([bytes]).stream().pipeThrough(ds);
+          const ab = await new Response(stream).arrayBuffer();
+          return { manifest, buffer: ab };
+        } catch (e) {
+          console.warn('DecompressionStream fallback to pako:', e);
+        }
       }
-      throw new Error('Navegador sem suporte a DecompressionStream(gzip).');
+      if (window.pako && typeof window.pako.ungzip === 'function') {
+        const out = window.pako.ungzip(bytes);
+        return { manifest, buffer: out.buffer };
+      }
+      throw new Error('Navegador sem suporte para descompactar a malha 3D.');
     }
+
+    async function initApp() {
+      try {
+        await waitForThree();
+      } catch (err) {
+        if (loaderTextEl) loaderTextEl.textContent = err.message;
+        return;
+      }
 
     // -----------------------------------------------------------------------
     // 2. Scene, Renderer (with WebGL Stencil enabled for zero-cut masking!), Lights
     // -----------------------------------------------------------------------
     const stageEl = document.getElementById('stage');
     const loaderEl = document.getElementById('loader');
-    const loaderTextEl = document.getElementById('loader-text');
     const rageMeterEl = document.getElementById('rage-meter');
     const rageFillEl = document.getElementById('rage-fill');
     const btnShake = document.getElementById('btn-shake');
@@ -1419,7 +1451,10 @@
       renderer.render(scene, camera);
     }
 
-    boot();
+      await boot();
+    }
+    initApp();
+    })();
   </script>
 </body>
 </html>
