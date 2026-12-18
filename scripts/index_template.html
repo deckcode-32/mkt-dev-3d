@@ -337,8 +337,10 @@
       z-index: 5;
       left: 0;
       top: 0;
-      max-width: min(295px, 84vw);
-      padding: 13px 17px 14px;
+      width: max-content;
+      min-width: 122px;
+      max-width: min(285px, 82vw);
+      padding: 15px 18px 13px;
       border-radius: 22px;
       background: var(--cream);
       color: var(--ink);
@@ -376,13 +378,15 @@
 
     .bubble-accent {
       position: absolute;
-      top: -11px;
-      right: 14px;
-      padding: 1px 8px;
+      top: -13px;
+      right: 12px;
+      padding: 2px 9px;
       border-radius: 999px;
       border: 2.5px solid var(--ink);
       font-size: 10.5px;
       font-weight: 700;
+      line-height: 1.15;
+      white-space: nowrap;
       text-transform: uppercase;
       letter-spacing: 0.05em;
       background: var(--gold);
@@ -418,7 +422,7 @@
     @media (max-width: 520px) {
       .brand-chip h1 { font-size: 13px; }
       .rage-track { width: 42px; }
-      .comic-bubble { font-size: 15.5px; padding: 11px 15px; max-width: min(268px, 86vw); }
+      .comic-bubble { font-size: 15.5px; padding: 14px 16px 12px; max-width: min(268px, 84vw); }
       .btn-shake { font-size: 14px; padding: 8px 16px; }
       .btn-motion { font-size: 12px; padding: 8px 12px; }
     }
