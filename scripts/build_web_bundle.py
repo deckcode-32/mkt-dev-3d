@@ -607,9 +607,9 @@ def build_modular_geometry(ref_path: Path, debug_dir: Path | None = None) -> Tup
     # char_2 (back, z_off=0.00), char_1 (mid, +0.20), char_3 (mid, +0.20), char_4 (front-right, +0.35)
     char_configs = [
         ("char_1", m_char1, True,  False, None,   None,   0.20, "skin_rage", True,  -52.0, -35.0, "Robert, loga a conta do Kiro aqui"),
-        ("char_2", m_char2, False, False, seam12, seam23, 0.00, "skin_rage", True,  -15.0, -24.0, "Quero mais token, sem token sem demanda!"),
+        ("char_2", m_char2, False, False, seam12, seam23, 0.00, "skin_rage", True,  -15.0, -24.0, "Quero mais token, sem token, sem demanda!"),
         ("char_3", m_char3, False, False, None,   seam34, 0.20, "skin_rage", True,   22.0, -30.0, "Robert, não dá para a gente usar o Antigravity"),
-        ("char_4", m_char4, False, True,  None,   None,   0.35, "skin_calm", False,  55.0, -38.0, "To de boa"),
+        ("char_4", m_char4, False, True,  None,   None,   0.35, "skin_calm", False,  55.0, -38.0, "Tô de boa"),
     ]
 
     for (cid, cmask, ext_l, ext_r, tuck_l, tuck_r, z_off, skin_tag, can_rage, head_x, head_y, speech) in char_configs:
