@@ -560,12 +560,17 @@
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
     renderer.localClippingEnabled = true;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     stageEl.appendChild(renderer.domElement);
+
+    function srgbColor(hex) {
+      return new THREE.Color(hex).convertSRGBToLinear();
+    }
 
     // Camera looks directly at the upright 3D plaque (X right, Y up, Z forward toward viewer!)
     const camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 1, 2000);
@@ -635,7 +640,7 @@
     // Stencil helpers so inner modular elements NEVER leak outside rounded blue rim (ZERO dry cuts!)
     function makeInnerMaterial(hexColor, extra = {}) {
       return new THREE.MeshStandardMaterial({
-        color: new THREE.Color(hexColor),
+        color: srgbColor(hexColor),
         roughness: 0.45,
         metalness: 0.04,
         side: THREE.DoubleSide,
@@ -1071,8 +1076,8 @@
     // -----------------------------------------------------------------------
     // 8. Initialize 3D Scene & Run Main 60 FPS Render Loop
     // -----------------------------------------------------------------------
-    const RAGE_FLUSH_COLOR = new THREE.Color('#dc382c');
-    const RAGE_EMISSIVE = new THREE.Color('#7a120a');
+    const RAGE_FLUSH_COLOR = srgbColor('#dc382c');
+    const RAGE_EMISSIVE = srgbColor('#7a120a');
 
     async function boot() {
       try {
@@ -1085,7 +1090,7 @@
             for (const p of g.parts) {
               const geo = buildGeometryFromPart(p, buffer, qScale);
               const mat = new THREE.MeshStandardMaterial({
-                color: new THREE.Color(p.color),
+                color: srgbColor(p.color),
                 roughness: 0.44,
                 metalness: 0.05,
               });
@@ -1127,7 +1132,7 @@
               const geo = buildGeometryFromPart(p, buffer, qScale);
               const isGold = p.pid === 3;
               const mat = new THREE.MeshStandardMaterial({
-                color: new THREE.Color(p.color),
+                color: srgbColor(p.color),
                 roughness: isGold ? 0.28 : 0.48,
                 metalness: isGold ? 0.35 : 0.08,
                 side: THREE.DoubleSide,
@@ -1166,7 +1171,7 @@
               if (p.role === 'skin_rage' || p.role === 'skin_calm') {
                 skinMats.push({
                   mat,
-                  baseColor: new THREE.Color(p.color),
+                  baseColor: srgbColor(p.color),
                   role: p.role,
                 });
               }
