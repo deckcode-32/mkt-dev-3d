@@ -678,16 +678,23 @@ def build_modular_geometry(ref_path: Path, debug_dir: Path | None = None) -> Tup
             round(max(b[4] for b in pk_bbs), 2),
             round(max(b[5] for b in pk_bbs), 2),
         ]
-        groups_data.append({
+        peeker_tex_meta_path = ref_path.parent / "peeker_texture_meta.json"
+        peeker_uv_box = None
+        if peeker_tex_meta_path.exists():
+            peeker_uv_box = json.loads(peeker_tex_meta_path.read_text(encoding="utf-8")).get("uvBox")
+        pk_group = {
             "id": "peeker",
             "kind": "peeker",
             "cx": 0.0,
             "cy": round(0.5 * (bb_pk[1] + bb_pk[4]), 2),
             "bb": bb_pk,
             "parts": pk_parts,
-        })
+        }
+        if peeker_uv_box is not None:
+            pk_group["uvBox"] = peeker_uv_box
+        groups_data.append(pk_group)
         pk_tris = sum(p["nTris"] for p in pk_parts)
-        print(f"  peeker: {len(pk_parts)} smooth meshes, {pk_tris:,} tris, bb={bb_pk}")
+        print(f"  peeker: {len(pk_parts)} smooth meshes, {pk_tris:,} tris, bb={bb_pk}, uvBox={peeker_uv_box}")
 
     raw_bin = b"".join(bin_chunks)
     gz_bin = gzip.compress(raw_bin, compresslevel=9)
@@ -706,11 +713,26 @@ def build_modular_geometry(ref_path: Path, debug_dir: Path | None = None) -> Tup
     return manifest, gz_bin
 
 
-def inject_into_html(template_path: Path, output_path: Path, manifest: dict, gz_bin: bytes) -> None:
+def inject_into_html(
+    template_path: Path,
+    output_path: Path,
+    manifest: dict,
+    gz_bin: bytes,
+    peeker_tex_path: Path | None = None,
+) -> None:
     tpl = template_path.read_text(encoding="utf-8")
     b64 = base64.b64encode(gz_bin).decode("ascii")
     manifest_json = json.dumps(manifest, separators=(",", ":"), ensure_ascii=False)
-    html = tpl.replace("__MANIFEST_JSON__", manifest_json).replace("__GEOMETRY_GZIP_B64__", b64)
+    peeker_tex_uri = ""
+    if peeker_tex_path is not None and peeker_tex_path.exists():
+        tex_b64 = base64.b64encode(peeker_tex_path.read_bytes()).decode("ascii")
+        peeker_tex_uri = f"data:image/webp;base64,{tex_b64}"
+        print(f"      Embedded peeker texture: {peeker_tex_path.name} ({len(tex_b64)/1024:.1f} KB base64)")
+    html = (
+        tpl.replace("__MANIFEST_JSON__", manifest_json)
+        .replace("__GEOMETRY_GZIP_B64__", b64)
+        .replace("__PEEKER_TEX_DATAURI__", peeker_tex_uri)
+    )
     output_path.write_text(html, encoding="utf-8")
     print(f"Wrote single-file {output_path} ({output_path.stat().st_size / 1024:.1f} KB)")
 
@@ -723,8 +745,9 @@ def main() -> None:
 
     tpl_path = SCRIPT_DIR / "index_template.html"
     out_html = repo / "index.html"
+    peeker_tex_path = repo / "assets" / "peeker_texture.webp"
     if tpl_path.exists():
-        inject_into_html(tpl_path, out_html, manifest, gz_bin)
+        inject_into_html(tpl_path, out_html, manifest, gz_bin, peeker_tex_path=peeker_tex_path)
     else:
         print(f"Note: {tpl_path} not created yet; dry-run geometry build succeeded.")
 
